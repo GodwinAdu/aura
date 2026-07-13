@@ -30,7 +30,7 @@ export default function ChatPage() {
             <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-violet-600 to-blue-600 flex items-center justify-center">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M8 1L14.9282 5V11L8 15L1.07179 11V5L8 1Z" fill="white"/></svg>
             </div>
-            <span className="text-sm font-bold">Assistant</span>
+            <span className="text-sm font-bold">Aura</span>
           </Link>
           <button
             onClick={clear}
@@ -74,14 +74,14 @@ export default function ChatPage() {
               </div>
             </Link>
             <div>
-              <h1 className="text-sm font-semibold">Assistant</h1>
+              <h1 className="text-sm font-semibold">Aura</h1>
               <p className="text-[11px] text-[var(--muted-foreground)]">
                 {isStreaming ? (
                   <span className="flex items-center gap-1">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    Generating...
+                    Thinking...
                   </span>
-                ) : 'Ready'}
+                ) : 'Your Personal AI'}
               </p>
             </div>
           </div>
@@ -99,12 +99,12 @@ export default function ChatPage() {
                 <div className="h-20 w-20 rounded-3xl bg-gradient-to-br from-violet-600 to-blue-600 flex items-center justify-center mb-8 shadow-xl shadow-violet-500/20">
                   <svg width="32" height="32" viewBox="0 0 16 16" fill="none"><path d="M8 1L14.9282 5V11L8 15L1.07179 11V5L8 1Z" fill="white"/></svg>
                 </div>
-                <h2 className="text-2xl font-bold mb-2">How can I help you?</h2>
+                <h2 className="text-2xl font-bold mb-2">Hey, I'm Aura ✨</h2>
                 <p className="text-[var(--muted-foreground)] max-w-md mb-10">
-                  I'm an AI assistant. I can answer questions, search the web, and help with tasks.
+                  I'm your personal AI. I remember everything about you, manage your schedule, track your goals, and help you stay on top of life.
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2 w-full max-w-lg">
-                  {['What can you help me with?', 'Search the web for something', 'Tell me about AI agents', 'Write some code for me'].map((q) => (
+                  {['What\'s on my schedule today?', 'Remember my name is...', 'Help me plan my week', 'Set a reminder for tomorrow'].map((q) => (
                     <button
                       key={q}
                       onClick={() => send(q)}
@@ -180,7 +180,7 @@ export default function ChatPage() {
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Message assistant..."
+                placeholder="Talk to Aura..."
                 disabled={isStreaming}
                 className="w-full rounded-2xl border border-[var(--border)] bg-[var(--muted)]/50 px-5 py-4 pr-14 text-[15px] outline-none placeholder:text-[var(--muted-foreground)] focus:border-violet-500/50 focus:ring-2 focus:ring-violet-500/10 transition-all disabled:opacity-50"
                 autoFocus

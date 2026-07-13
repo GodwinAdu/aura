@@ -37,6 +37,6 @@ DATA FORMATTING:
 
 TONE: Clear, non-judgmental, empowering. Make finance feel approachable, not scary.`,
 
-  tools: ['save-note', 'search-notes', 'set-reminder'],
+  tools: ['save-note', 'search-notes', 'set-reminder', 'log-expense'],
   memory: { type: 'persistent', ttl: '365d' },
 });

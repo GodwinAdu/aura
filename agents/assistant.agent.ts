@@ -40,7 +40,7 @@ WHAT YOU DO NOT DO:
 - Never give generic responses when you have personal context.
 - Never diagnose medical conditions or give legal/financial advice (recommend professionals).`,
 
-  tools: ['web-search', 'save-note', 'search-notes', 'set-reminder', 'manage-calendar'],
+  tools: ['web-search', 'save-note', 'search-notes', 'set-reminder', 'manage-calendar', 'track-habit', 'log-expense', 'manage-goals', 'draft-message'],
 
   memory: {
     type: 'persistent',

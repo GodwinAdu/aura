@@ -1,13 +1,16 @@
 import { defineMemory } from '@kernova/framework';
 
 export default defineMemory({
-  name: 'conversations',
+  name: 'life-memory',
   schema: {
-    summary: { type: 'text', indexed: true },
+    content: { type: 'text', indexed: true },
+    category: { type: 'text', indexed: true },
     userId: { type: 'text', indexed: true, required: true },
+    tags: { type: 'json' },
     sentiment: { type: 'text' },
-    topics: { type: 'json' },
+    importance: { type: 'text' }, // low, medium, high, critical
+    domain: { type: 'text', indexed: true }, // personal, finance, health, productivity, social, lifestyle, knowledge
   },
-  ttl: '30d',
+  ttl: '365d',
   autoSummarize: true,
 });

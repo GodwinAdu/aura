@@ -67,14 +67,13 @@ function GeneralTab() {
 
 function IntegrationsTab() {
   const integrations = [
-    { name: 'Google Calendar', icon: '📅', status: 'Connect', desc: 'Sync events' },
-    { name: 'Gmail', icon: '📧', status: 'Connect', desc: 'Read & draft emails' },
-    { name: 'Notion', icon: '📝', status: 'Soon', desc: 'Sync notes' },
-    { name: 'Slack', icon: '💬', status: 'Soon', desc: 'Messages' },
-    { name: 'GitHub', icon: '🐙', status: 'Soon', desc: 'Repos & PRs' },
-    { name: 'Spotify', icon: '🎵', status: 'Soon', desc: 'Music' },
-    { name: 'WhatsApp', icon: '📱', status: 'Soon', desc: 'Messages' },
-    { name: 'Bank Account', icon: '🏦', status: 'Soon', desc: 'Finances' },
+    { name: 'Google (Gmail + Calendar)', icon: '🔗', status: 'connect', desc: 'Read emails, send replies, manage calendar', href: '/api/auth/google' },
+    { name: 'Notion', icon: '📝', status: 'soon', desc: 'Sync notes and docs' },
+    { name: 'Slack', icon: '💬', status: 'soon', desc: 'Messages' },
+    { name: 'GitHub', icon: '🐙', status: 'soon', desc: 'Repos & PRs' },
+    { name: 'Spotify', icon: '🎵', status: 'soon', desc: 'Music' },
+    { name: 'WhatsApp', icon: '📱', status: 'soon', desc: 'Messages' },
+    { name: 'Bank Account', icon: '🏦', status: 'soon', desc: 'Finances' },
   ];
   return (
     <Card title="Integrations" desc="Connect services so Aura can act on your behalf">
@@ -88,11 +87,20 @@ function IntegrationsTab() {
                 <p className="text-[10px] text-[var(--muted-foreground)]">{i.desc}</p>
               </div>
             </div>
-            <button className={`text-[10px] px-2.5 py-1 rounded-full font-medium ${i.status === 'Connect' ? 'bg-violet-500/10 text-violet-400 hover:bg-violet-500/20' : 'bg-[var(--muted)] text-[var(--muted-foreground)]'}`}>
-              {i.status}
-            </button>
+            {i.status === 'connect' ? (
+              <a href={i.href} className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-violet-500/10 text-violet-400 hover:bg-violet-500/20">
+                Connect
+              </a>
+            ) : (
+              <span className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-[var(--muted)] text-[var(--muted-foreground)]">Soon</span>
+            )}
           </div>
         ))}
+      </div>
+      <div className="mt-3 p-3 border border-[var(--border)] rounded-lg bg-[var(--muted)]/30">
+        <p className="text-xs text-[var(--muted-foreground)]">
+          <strong>Email permissions:</strong> When connected, Aura can read your inbox, send emails on your behalf, and organize messages. You control what she&apos;s allowed to do in the Rules tab.
+        </p>
       </div>
     </Card>
   );

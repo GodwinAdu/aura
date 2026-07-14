@@ -100,7 +100,7 @@ You can:
 
 Use these tools proactively when the conversation calls for it.`,
 
-  tools: ['web-search', 'save-note', 'search-notes', 'set-reminder', 'manage-calendar', 'track-habit', 'log-expense', 'manage-goals', 'draft-message', 'manage-documents', 'manage-contacts', 'life-automation', 'mood-journal', 'weather', 'news', 'time-zone', 'calculate', 'send-email'],
+  tools: ['web-search', 'save-note', 'search-notes', 'set-reminder', 'manage-calendar', 'track-habit', 'log-expense', 'manage-goals', 'draft-message', 'manage-documents', 'manage-contacts', 'life-automation', 'mood-journal', 'weather', 'news', 'time-zone', 'calculate', 'send-email', 'gmail', 'google-calendar'],
 
   memory: {
     type: 'persistent',

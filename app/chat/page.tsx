@@ -47,22 +47,22 @@ export default function ChatPage() {
 
         // AUTO-GREETING: If brand new (no messages anywhere), trigger onboarding
         if (msgs.length === 0 && currentThread === 'main-chat') {
-          // Check if this is truly a fresh user (no other threads either)
           const threadsRes = await fetch('/api/threads').then(r => r.ok ? r.json() : { threads: [] }).catch(() => ({ threads: [] }));
           if (!threadsRes.threads || threadsRes.threads.length === 0) {
-            // Fresh user — send a hidden prompt to trigger onboarding
+            // Fresh user — trigger onboarding (hidden from UI)
             setIsLoading(true);
             try {
               const res = await fetch('/api/agents/assistant', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                  input: '[SYSTEM: This is a brand new user. No memories exist. Start onboarding — introduce yourself and ask their name. Be warm and welcoming.]',
+                  input: 'hi',
                   threadId: currentThread,
                 }),
               });
               if (res.ok) {
                 const d = await res.json();
+                // Only show the assistant's greeting (not the hidden prompt)
                 setMessages([{ id: `a_${Date.now()}`, role: 'assistant', content: d.content }]);
               }
             } catch {}

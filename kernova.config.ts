@@ -7,7 +7,7 @@ export default defineConfig({
     model: 'gpt-4o',
   },
   memory: {
-    provider: process.env.DATABASE_URL ? 'postgres' : 'sqlite',
+    provider: 'postgres',
     url: process.env.DATABASE_URL,
     embeddingModel: 'text-embedding-3-small',
     vectorSearch: true,

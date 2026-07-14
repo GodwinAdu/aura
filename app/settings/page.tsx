@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 
 export default function SettingsPage() {
@@ -66,19 +66,43 @@ function GeneralTab() {
 }
 
 function IntegrationsTab() {
-  const integrations = [
-    { name: 'Google (Gmail + Calendar)', icon: '🔗', status: 'connect', desc: 'Read emails, send replies, manage calendar', href: '/api/auth/google' },
-    { name: 'Notion', icon: '📝', status: 'soon', desc: 'Sync notes and docs' },
-    { name: 'Slack', icon: '💬', status: 'soon', desc: 'Messages' },
-    { name: 'GitHub', icon: '🐙', status: 'soon', desc: 'Repos & PRs' },
-    { name: 'Spotify', icon: '🎵', status: 'soon', desc: 'Music' },
-    { name: 'WhatsApp', icon: '📱', status: 'soon', desc: 'Messages' },
-    { name: 'Bank Account', icon: '🏦', status: 'soon', desc: 'Finances' },
-  ];
+  const [googleStatus, setGoogleStatus] = useState<{ connected: boolean; email?: string; name?: string } | null>(null);
+
+  useEffect(() => {
+    fetch('/api/integrations').then(r => r.json()).then(d => setGoogleStatus(d.google)).catch(() => {});
+  }, []);
+
   return (
     <Card title="Integrations" desc="Connect services so Aura can act on your behalf">
       <div className="space-y-2">
-        {integrations.map(i => (
+        {/* Google — real connection */}
+        <div className="flex items-center justify-between p-3 border border-[var(--border)] rounded-lg">
+          <div className="flex items-center gap-3">
+            <span className="text-xl">🔗</span>
+            <div>
+              <p className="text-sm font-medium">Google (Gmail + Calendar)</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">
+                {googleStatus?.connected ? `Connected as ${googleStatus.email}` : 'Read emails, send replies, manage calendar'}
+              </p>
+            </div>
+          </div>
+          {googleStatus?.connected ? (
+            <span className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-emerald-500/10 text-emerald-400">✓ Connected</span>
+          ) : (
+            <a href="/api/auth/google" className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-violet-500/10 text-violet-400 hover:bg-violet-500/20">
+              Connect
+            </a>
+          )}
+        </div>
+
+        {/* Others — coming soon */}
+        {[
+          { name: 'Notion', icon: '📝', desc: 'Sync notes and docs' },
+          { name: 'Slack', icon: '💬', desc: 'Messages' },
+          { name: 'GitHub', icon: '🐙', desc: 'Repos & PRs' },
+          { name: 'Spotify', icon: '🎵', desc: 'Music' },
+          { name: 'WhatsApp', icon: '📱', desc: 'Messages' },
+        ].map(i => (
           <div key={i.name} className="flex items-center justify-between p-3 border border-[var(--border)] rounded-lg">
             <div className="flex items-center gap-3">
               <span className="text-xl">{i.icon}</span>
@@ -87,21 +111,19 @@ function IntegrationsTab() {
                 <p className="text-[10px] text-[var(--muted-foreground)]">{i.desc}</p>
               </div>
             </div>
-            {i.status === 'connect' ? (
-              <a href={i.href} className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-violet-500/10 text-violet-400 hover:bg-violet-500/20">
-                Connect
-              </a>
-            ) : (
-              <span className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-[var(--muted)] text-[var(--muted-foreground)]">Soon</span>
-            )}
+            <span className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-[var(--muted)] text-[var(--muted-foreground)]">Soon</span>
           </div>
         ))}
       </div>
-      <div className="mt-3 p-3 border border-[var(--border)] rounded-lg bg-[var(--muted)]/30">
-        <p className="text-xs text-[var(--muted-foreground)]">
-          <strong>Email permissions:</strong> When connected, Aura can read your inbox, send emails on your behalf, and organize messages. You control what she&apos;s allowed to do in the Rules tab.
-        </p>
-      </div>
+
+      {googleStatus?.connected && (
+        <div className="mt-3 p-3 border border-emerald-500/20 rounded-lg bg-emerald-500/5">
+          <p className="text-xs text-emerald-400 font-medium mb-1">✓ Google Connected</p>
+          <p className="text-[10px] text-[var(--muted-foreground)]">
+            Aura can now read your emails, send replies, and manage your calendar. Control permissions in the Rules tab.
+          </p>
+        </div>
+      )}
     </Card>
   );
 }

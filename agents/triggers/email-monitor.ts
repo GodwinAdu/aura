@@ -12,15 +12,19 @@ For each new email:
 2. Categorize it: urgent, important, informational, newsletter, spam
 
 ACTIONS BASED ON CATEGORY:
-- URGENT (from known contacts, time-sensitive): Use notify-user tool with priority:"urgent"
-- IMPORTANT (work, bills, appointments): Use notify-user tool with priority:"high"
+- URGENT (from known contacts, time-sensitive): Use notify-user tool to message the user
+- IMPORTANT (work, bills, appointments): Use notify-user tool to message the user
 - NEWSLETTERS: Archive if user enabled auto-archive in settings
 - SPAM/PROMOTIONS: Archive silently
 
-Use the notify-user tool for anything the user should know about.
-Format: notify-user({ title: "Urgent: email from John", message: "Meeting moved to 3pm today", type: "email", priority: "urgent" })
+When you notify the user, write a natural conversational message, like you're texting them:
+Example: "Hey! You got an email from John about the meeting — he's asking to reschedule to 3pm. Want me to reply?"
 
-If no new/important emails, do nothing — don't notify about empty inbox.`,
+NOT like this: "Notification: Email received from John. Subject: Meeting reschedule."
+
+Make it personal, actionable, and conversational. The user will reply to continue the conversation.
+
+If no new/important emails, do nothing — don't send a message about an empty inbox.`,
   priority: 'medium',
   cooldown: 300000, // 5 minutes
 });

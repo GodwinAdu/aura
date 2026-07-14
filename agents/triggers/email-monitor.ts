@@ -3,30 +3,27 @@ import { defineTrigger } from '@kernova/framework';
 export default defineTrigger({
   name: 'email-monitor',
   description: 'Check inbox every 5 minutes for new emails. Summarize, categorize, and take action based on user rules.',
-  event: 'schedule.5m',
+  event: 'schedule.10m',
   agent: 'assistant',
-  goal: `Check the user's Gmail inbox for new/unread emails using the gmail tool (action: "inbox").
+  goal: `Check the user's Gmail for UNREAD emails only using the gmail tool (action: "search", query: "is:unread newer_than:1h").
 
-IMPORTANT: Only report NEW emails you haven't mentioned before. Check the conversation history — if you already told the user about an email, DO NOT mention it again. Only notify about emails that are genuinely new since your last check.
+CRITICAL RULES:
+1. ONLY look at emails that are UNREAD and received in the LAST HOUR
+2. After finding unread emails, use save-note to record their message IDs with tag "processed-emails"
+3. Before notifying, search your notes for "processed-emails" — if an email ID is already there, SKIP IT
+4. Only notify about emails you have NOT processed before
+5. If ALL emails were already processed, do NOTHING — send no message at all
 
-For each genuinely NEW email:
-1. Summarize it in one sentence
-2. Categorize it: urgent, important, informational, newsletter, spam
+FOR GENUINELY NEW EMAILS:
+- If important/urgent: notify-user with a brief natural message
+- Combine multiple new emails into ONE message (don't send separate notifications)
+- Example: "Hey! 2 new emails: John asking about the meeting, and a shipping notification from Amazon."
+- If only newsletters/spam: archive silently, don't notify
 
-ACTIONS BASED ON CATEGORY:
-- URGENT (from known contacts, time-sensitive): Use notify-user tool to message the user
-- IMPORTANT (work, bills, appointments): Use notify-user tool to message the user
-- NEWSLETTERS: Archive if user enabled auto-archive in settings
-- SPAM/PROMOTIONS: Archive silently
+AFTER NOTIFYING:
+- Save the email IDs to memory (tag: "processed-emails") so you never report them again
 
-When you notify the user, write a natural conversational message, like you're texting them:
-Example: "Hey! You got an email from John about the meeting — he's asking to reschedule to 3pm. Want me to reply?"
-
-RULES:
-- NEVER repeat information you've already shared
-- If you already told them about an email from John, don't mention it again
-- Only notify about things that are NEW since your last check
-- If no genuinely new/important emails since last check, do nothing — send no message`,
+If no new unread emails in the last hour, do absolutely nothing.`,
   priority: 'medium',
-  cooldown: 300000, // 5 minutes
+  cooldown: 600000, // 10 minutes minimum between checks
 });

@@ -45,16 +45,14 @@ export default defineTool({
 
     // Check user settings — respect permissions
     try {
-      const fs = await import('fs');
-      const path = await import('path');
-      const settingsPath = path.join(process.cwd(), 'kernova-data', 'settings.json');
-      if (fs.existsSync(settingsPath)) {
-        const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+      let settings: any = null;
+      const settingsRes = await fetch('http://localhost:3000/api/settings', { signal: AbortSignal.timeout(2000) });
+      if (settingsRes.ok) settings = await settingsRes.json();
 
-        if (!settings.autonomousMode && ctx.env._TRIGGER_CONTEXT === 'true') {
+      if (settings) {
+        if (!settings.autonomousMode) {
           return { error: 'Autonomous mode is disabled in settings.', blocked: true };
         }
-
         if ((action === 'today' || action === 'upcoming' || action === 'search' || action === 'free') && !settings.google_readCalendar) {
           return { error: 'Reading calendar is disabled in settings.', blocked: true };
         }
@@ -62,7 +60,7 @@ export default defineTool({
           return { error: 'Creating events is disabled in settings.', blocked: true };
         }
       }
-    } catch { /* Settings not available — proceed */ }
+    } catch { /* Settings unavailable — allow by default */ }
     // Load tokens
     const tokens = await loadGoogleTokens();
     if (!tokens) {

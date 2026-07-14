@@ -43,31 +43,28 @@ export default defineTool({
   execute: async ({ action, query, to, subject, body, messageId, maxResults }, ctx) => {
     ctx.log(`📧 Gmail: ${action} ${query || to || messageId || ''}`);
 
-    // Check user settings — respect permissions
+    // Check user settings — respect permissions (reads from settings API/storage)
     try {
-      const fs = await import('fs');
-      const path = await import('path');
-      const settingsPath = path.join(process.cwd(), 'kernova-data', 'settings.json');
-      if (fs.existsSync(settingsPath)) {
-        const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+      let settings: any = null;
+      // Try reading from the Next.js API (works when both servers are running)
+      const settingsRes = await fetch('http://localhost:3000/api/settings', { signal: AbortSignal.timeout(2000) });
+      if (settingsRes.ok) settings = await settingsRes.json();
 
-        // Check if autonomous mode is enabled
-        if (!settings.autonomousMode && ctx.env._TRIGGER_CONTEXT === 'true') {
-          return { error: 'Autonomous mode is disabled in settings. The user needs to enable it.', blocked: true };
+      if (settings) {
+        if (!settings.autonomousMode) {
+          return { error: 'Autonomous mode is disabled in settings. Enable it to allow autonomous email actions.', blocked: true };
         }
-
-        // Check specific permissions
-        if (action === 'inbox' || action === 'search' || action === 'read') {
-          if (!settings.google_readInbox) return { error: 'Reading inbox is disabled in settings.', blocked: true };
+        if ((action === 'inbox' || action === 'search' || action === 'read') && !settings.google_readInbox) {
+          return { error: 'Reading inbox is disabled in settings.', blocked: true };
         }
-        if (action === 'send') {
-          if (!settings.google_sendEmail) return { error: 'Sending emails is disabled in settings.', blocked: true };
+        if (action === 'send' && !settings.google_sendEmail) {
+          return { error: 'Sending emails is disabled in settings.', blocked: true };
         }
-        if (action === 'archive') {
-          if (!settings.google_archiveEmail) return { error: 'Archiving is disabled in settings.', blocked: true };
+        if (action === 'archive' && !settings.google_archiveEmail) {
+          return { error: 'Archiving is disabled in settings.', blocked: true };
         }
       }
-    } catch { /* Settings not available — proceed */ }
+    } catch { /* Settings unavailable — allow by default */ }
     // Load tokens
     const tokens = await loadGoogleTokens();
     if (!tokens) {

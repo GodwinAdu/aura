@@ -1,47 +1,70 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 
 interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  timestamp?: string;
 }
+
+const THREAD_ID = 'main-chat'; // Single thread for now — could support multiple later
 
 export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // Load conversation history from server on mount
+  useEffect(() => {
+    async function loadHistory() {
+      try {
+        const res = await fetch(`/api/threads/${THREAD_ID}/messages?limit=50`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.messages?.length > 0) {
+            setMessages(data.messages.map((m: any) => ({
+              id: m.id,
+              role: m.role,
+              content: m.content,
+              timestamp: m.timestamp,
+            })));
+          }
+        }
+      } catch {
+        // Server might not be running yet — that's fine
+      } finally {
+        setLoaded(true);
+      }
+    }
+    loadHistory();
+  }, []);
+
+  // Auto-scroll
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages]);
 
-  const sendMessage = async () => {
+  const sendMessage = useCallback(async () => {
     if (!input.trim() || isLoading) return;
 
     const userMsg: Message = { id: `u_${Date.now()}`, role: 'user', content: input.trim() };
-    const newMessages = [...messages, userMsg];
-    setMessages(newMessages);
+    setMessages(prev => [...prev, userMsg]);
     setInput('');
     setIsLoading(true);
 
     try {
-      // Send the FULL conversation history so the agent has context
-      // This is key — without history, the agent can't remember what was said
-      const conversationContext = newMessages
-        .slice(-20) // Last 20 messages for context window
-        .map(m => `${m.role === 'user' ? 'User' : 'Aura'}: ${m.content}`)
-        .join('\n');
-
+      // Send to agent — server handles conversation history automatically
       const response = await fetch('/api/agents/assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          input: `CONVERSATION HISTORY:\n${conversationContext}\n\nUser's latest message: ${userMsg.content}\n\nRespond to the user's latest message. Use the conversation history for context. If they told you something before (like their name), remember it.`,
-          threadId: 'main-chat',
+          input: userMsg.content,
+          threadId: THREAD_ID,
         }),
       });
 
@@ -52,25 +75,25 @@ export default function ChatPage() {
           role: 'assistant',
           content: data.content || 'I\'m here. How can I help?',
         };
-        setMessages([...newMessages, assistantMsg]);
+        setMessages(prev => [...prev, assistantMsg]);
       } else {
-        setMessages([...newMessages, {
+        setMessages(prev => [...prev, {
           id: `a_${Date.now()}`,
           role: 'assistant',
-          content: 'Sorry, I had trouble processing that. Make sure the server is running with `kernova dev`.',
+          content: 'Sorry, something went wrong. Make sure the server is running.',
         }]);
       }
-    } catch (err) {
-      setMessages([...newMessages, {
+    } catch {
+      setMessages(prev => [...prev, {
         id: `a_${Date.now()}`,
         role: 'assistant',
-        content: 'Cannot reach the server. Make sure `kernova dev` is running.',
+        content: 'Cannot reach the server. Run `kernova dev` to start.',
       }]);
     } finally {
       setIsLoading(false);
       inputRef.current?.focus();
     }
-  };
+  }, [input, isLoading]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -79,7 +102,10 @@ export default function ChatPage() {
     }
   };
 
-  const clearChat = () => {
+  const clearChat = async () => {
+    try {
+      await fetch(`/api/threads/${THREAD_ID}`, { method: 'DELETE' });
+    } catch { /* OK if fails */ }
     setMessages([]);
   };
 
@@ -99,7 +125,7 @@ export default function ChatPage() {
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                   Thinking...
                 </span>
-              ) : 'Your Personal AI'}
+              ) : 'Your Personal AI • Memory persists'}
             </p>
           </div>
         </div>
@@ -115,23 +141,23 @@ export default function ChatPage() {
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-4 py-8 space-y-6">
           {/* Empty State */}
-          {messages.length === 0 && (
+          {loaded && messages.length === 0 && (
             <div className="flex flex-col items-center justify-center min-h-[60vh] text-center animate-fade-in">
               <div className="h-16 w-16 rounded-2xl bg-gradient-to-br from-violet-600 to-purple-600 flex items-center justify-center mb-6 shadow-xl shadow-violet-500/20">
                 <svg width="28" height="28" viewBox="0 0 16 16" fill="none"><path d="M8 1L14.9282 5V11L8 15L1.07179 11V5L8 1Z" fill="white"/></svg>
               </div>
               <h2 className="text-xl font-bold mb-2">Hey, I&apos;m Aura ✨</h2>
               <p className="text-[var(--muted-foreground)] max-w-md mb-8">
-                I&apos;m your personal AI. I remember our conversations, manage your schedule, track your goals, and help you stay on top of life.
+                I remember everything about you across conversations. Tell me your name, your goals, your preferences — I won&apos;t forget.
               </p>
               <div className="grid gap-2 sm:grid-cols-2 w-full max-w-lg">
                 {[
-                  'My name is Godwin',
-                  'Help me plan my week',
-                  'What\'s the weather in Accra?',
+                  'My name is...',
+                  'What\'s the weather in London?',
                   'Set a goal to exercise daily',
-                  'I spent $30 on lunch',
-                  'Remind me to call mom tomorrow',
+                  'I spent $50 on groceries',
+                  'Remind me to call the doctor',
+                  'Help me plan my week',
                 ].map((q) => (
                   <button
                     key={q}
@@ -153,7 +179,7 @@ export default function ChatPage() {
                   <svg width="10" height="10" viewBox="0 0 16 16" fill="none"><path d="M8 1L14.9282 5V11L8 15L1.07179 11V5L8 1Z" fill="white"/></svg>
                 </div>
               ) : (
-                <div className="h-7 w-7 shrink-0 rounded-full bg-gradient-to-br from-orange-400 to-pink-500 flex items-center justify-center text-white text-[10px] font-bold mt-0.5">G</div>
+                <div className="h-7 w-7 shrink-0 rounded-full bg-gradient-to-br from-orange-400 to-pink-500 flex items-center justify-center text-white text-[10px] font-bold mt-0.5">U</div>
               )}
               <div className="flex-1 min-w-0">
                 <div className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
@@ -208,7 +234,7 @@ export default function ChatPage() {
           </button>
         </div>
         <p className="text-center text-[10px] text-[var(--muted-foreground)] mt-2">
-          Aura remembers your conversations • Powered by Kernova
+          Conversations persist across page refreshes • Powered by Kernova
         </p>
       </div>
     </div>

@@ -8,147 +8,78 @@ export default function SettingsPage() {
 
   const tabs = [
     { id: 'general', label: 'General', icon: '⚙️' },
-    { id: 'memory', label: 'Memory', icon: '🧠' },
-    { id: 'schedule', label: 'Schedule', icon: '🕐' },
     { id: 'integrations', label: 'Integrations', icon: '🔌' },
+    { id: 'schedule', label: 'Schedule', icon: '🕐' },
+    { id: 'notifications', label: 'Alerts', icon: '🔔' },
+    { id: 'rules', label: 'Rules', icon: '📋' },
     { id: 'privacy', label: 'Privacy', icon: '🔒' },
+    { id: 'limits', label: 'Limits', icon: '📊' },
   ];
 
   return (
-    <div className="flex h-[100dvh] bg-[var(--background)] text-[var(--foreground)] pb-14 md:pb-0">
-      {/* Back to chat */}
-      <div className="flex flex-col h-full w-full max-w-3xl mx-auto">
-        {/* Header */}
-        <div className="shrink-0 px-4 pt-4 pb-2 border-b border-[var(--border)]">
-          <div className="flex items-center justify-between mb-3">
-            <Link href="/chat" className="flex items-center gap-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
-              ← Back to chat
-            </Link>
-            <h1 className="text-lg font-semibold">Settings</h1>
-            <div className="w-20" />
-          </div>
-
-          {/* Tabs */}
-          <div className="flex gap-1 overflow-x-auto pb-1 no-scrollbar">
-            {tabs.map(tab => (
-              <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${activeTab === tab.id ? 'bg-violet-500/10 text-violet-400' : 'text-[var(--muted-foreground)] hover:bg-[var(--muted)]/50'}`}>
-                <span>{tab.icon}</span>
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
+    <div className="h-[100dvh] pb-14 md:pb-0 flex flex-col bg-[var(--background)] text-[var(--foreground)]">
+      <div className="shrink-0 px-4 pt-4 pb-2 border-b border-[var(--border)]">
+        <div className="flex items-center justify-between mb-3">
+          <Link href="/chat" className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">← Back</Link>
+          <h1 className="text-lg font-semibold">Settings</h1>
+          <div className="w-10" />
         </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-          {activeTab === 'general' && <GeneralSettings />}
-          {activeTab === 'memory' && <MemorySettings />}
-          {activeTab === 'schedule' && <ScheduleSettings />}
-          {activeTab === 'integrations' && <IntegrationsSettings />}
-          {activeTab === 'privacy' && <PrivacySettings />}
+        <div className="flex gap-1 overflow-x-auto pb-1 no-scrollbar">
+          {tabs.map(tab => (
+            <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${activeTab === tab.id ? 'bg-violet-500/10 text-violet-400' : 'text-[var(--muted-foreground)] hover:bg-[var(--muted)]/50'}`}>
+              <span className="text-sm">{tab.icon}</span>
+              <span>{tab.label}</span>
+            </button>
+          ))}
         </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 max-w-2xl mx-auto w-full">
+        {activeTab === 'general' && <GeneralTab />}
+        {activeTab === 'integrations' && <IntegrationsTab />}
+        {activeTab === 'schedule' && <ScheduleTab />}
+        {activeTab === 'notifications' && <NotificationsTab />}
+        {activeTab === 'rules' && <RulesTab />}
+        {activeTab === 'privacy' && <PrivacyTab />}
+        {activeTab === 'limits' && <LimitsTab />}
       </div>
     </div>
   );
 }
 
-function GeneralSettings() {
-  return (
-    <>
-      <Card title="Agent Behavior" desc="How Aura responds and acts">
-        <Setting label="Response style" desc="How Aura communicates with you">
-          <select className="px-2 py-1.5 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]">
-            <option>Casual & friendly</option>
-            <option>Professional</option>
-            <option>Concise</option>
-          </select>
-        </Setting>
-        <Setting label="Proactive suggestions" desc="Aura offers help without being asked">
-          <Toggle />
-        </Setting>
-        <Setting label="Confirm before actions" desc="Ask before taking significant actions">
-          <Toggle defaultOn />
-        </Setting>
-      </Card>
-      <Card title="Autonomous Mode" desc="Let Aura act on your behalf without asking">
-        <Setting label="Enable autonomous mode" desc="Aura takes actions proactively based on triggers">
-          <Toggle />
-        </Setting>
-        <Setting label="Max daily actions" desc="Limit automated actions per day">
-          <input type="number" defaultValue={50} min={1} max={500} className="w-16 px-2 py-1 text-xs text-center border border-[var(--border)] rounded-lg bg-[var(--background)]" />
-        </Setting>
-      </Card>
-    </>
-  );
+function GeneralTab() {
+  return (<>
+    <Card title="Agent Behavior" desc="How Aura responds and acts">
+      <Setting label="Response style"><Sel options={['Casual & friendly', 'Professional', 'Concise']} /></Setting>
+      <Setting label="Proactive suggestions"><Toggle on /></Setting>
+      <Setting label="Confirm destructive actions"><Toggle on /></Setting>
+    </Card>
+    <Card title="Autonomous Mode" desc="Let Aura act without asking">
+      <Setting label="Enable autonomous mode"><Toggle /></Setting>
+      <Setting label="Max actions per run"><NumInput defaultValue={10} /></Setting>
+    </Card>
+    <Card title="Model" desc="AI model configuration">
+      <Setting label="Model"><Sel options={['GPT-4o', 'GPT-4o-mini', 'Claude 3.5']} /></Setting>
+      <Setting label="Temperature"><NumInput defaultValue={0.7} min={0} max={2} step={0.1} /></Setting>
+    </Card>
+  </>);
 }
 
-function MemorySettings() {
-  return (
-    <>
-      <Card title="Memory Storage" desc="What Aura remembers about you">
-        <Setting label="Store conversations" desc="Keep chat history for context">
-          <Toggle defaultOn />
-        </Setting>
-        <Setting label="Store personal facts" desc="Remember your name, preferences, goals">
-          <Toggle defaultOn />
-        </Setting>
-        <Setting label="Memory provider" desc="Where memories are stored">
-          <select className="px-2 py-1.5 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]">
-            <option>PostgreSQL (Neon)</option>
-            <option>SQLite (local)</option>
-          </select>
-        </Setting>
-      </Card>
-      <Card title="Memory Management" desc="View and manage stored data">
-        <button className="w-full py-2.5 text-sm font-medium border border-[var(--border)] rounded-lg hover:bg-[var(--muted)]/50 transition-colors">📥 Export all memories</button>
-        <button className="w-full py-2.5 text-sm font-medium border border-red-500/30 text-red-400 rounded-lg hover:bg-red-500/5 transition-colors">🗑️ Clear all memories</button>
-      </Card>
-    </>
-  );
-}
-
-function ScheduleSettings() {
-  return (
-    <>
-      <Card title="Active Hours" desc="When Aura sends proactive messages">
-        <Setting label="Timezone" desc="Your local timezone">
-          <select className="px-2 py-1.5 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]">
-            <option>Africa/Accra (GMT)</option>
-            <option>America/New_York (EST)</option>
-            <option>Europe/London (GMT)</option>
-            <option>Asia/Tokyo (JST)</option>
-          </select>
-        </Setting>
-        <Setting label="Morning briefing" desc="Daily summary at this time">
-          <input type="time" defaultValue="08:00" className="px-2 py-1.5 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" />
-        </Setting>
-        <Setting label="Evening check-in" desc="Daily habit review">
-          <input type="time" defaultValue="21:00" className="px-2 py-1.5 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" />
-        </Setting>
-      </Card>
-      <Card title="Quiet Mode" desc="Pause notifications during these hours">
-        <Setting label="Enable quiet mode" desc="No proactive messages during quiet hours">
-          <Toggle />
-        </Setting>
-      </Card>
-    </>
-  );
-}
-
-function IntegrationsSettings() {
+function IntegrationsTab() {
   const integrations = [
-    { name: 'Google Calendar', icon: '📅', status: 'coming soon', desc: 'Sync your calendar events' },
-    { name: 'Gmail', icon: '📧', status: 'coming soon', desc: 'Read and draft emails' },
-    { name: 'Notion', icon: '📝', status: 'coming soon', desc: 'Sync notes and docs' },
-    { name: 'Slack', icon: '💬', status: 'coming soon', desc: 'Read and respond to messages' },
-    { name: 'GitHub', icon: '🐙', status: 'coming soon', desc: 'Track repos and PRs' },
-    { name: 'Spotify', icon: '🎵', status: 'coming soon', desc: 'Music recommendations' },
+    { name: 'Google Calendar', icon: '📅', status: 'Connect', desc: 'Sync events' },
+    { name: 'Gmail', icon: '📧', status: 'Connect', desc: 'Read & draft emails' },
+    { name: 'Notion', icon: '📝', status: 'Soon', desc: 'Sync notes' },
+    { name: 'Slack', icon: '💬', status: 'Soon', desc: 'Messages' },
+    { name: 'GitHub', icon: '🐙', status: 'Soon', desc: 'Repos & PRs' },
+    { name: 'Spotify', icon: '🎵', status: 'Soon', desc: 'Music' },
+    { name: 'WhatsApp', icon: '📱', status: 'Soon', desc: 'Messages' },
+    { name: 'Bank Account', icon: '🏦', status: 'Soon', desc: 'Finances' },
   ];
-
   return (
-    <Card title="Connected Services" desc="Integrations let Aura interact with your other tools">
+    <Card title="Integrations" desc="Connect services so Aura can act on your behalf">
       <div className="space-y-2">
-        {integrations.map((i) => (
+        {integrations.map(i => (
           <div key={i.name} className="flex items-center justify-between p-3 border border-[var(--border)] rounded-lg">
             <div className="flex items-center gap-3">
               <span className="text-xl">{i.icon}</span>
@@ -157,7 +88,9 @@ function IntegrationsSettings() {
                 <p className="text-[10px] text-[var(--muted-foreground)]">{i.desc}</p>
               </div>
             </div>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--muted)] text-[var(--muted-foreground)]">{i.status}</span>
+            <button className={`text-[10px] px-2.5 py-1 rounded-full font-medium ${i.status === 'Connect' ? 'bg-violet-500/10 text-violet-400 hover:bg-violet-500/20' : 'bg-[var(--muted)] text-[var(--muted-foreground)]'}`}>
+              {i.status}
+            </button>
           </div>
         ))}
       </div>
@@ -165,55 +98,108 @@ function IntegrationsSettings() {
   );
 }
 
-function PrivacySettings() {
+function ScheduleTab() {
+  return (<>
+    <Card title="Timezone & Hours" desc="When Aura is active">
+      <Setting label="Timezone"><Sel options={['Africa/Accra (GMT)', 'America/New_York (EST)', 'Europe/London (GMT)', 'Asia/Tokyo (JST)']} /></Setting>
+      <Setting label="Morning briefing"><input type="time" defaultValue="08:00" className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Setting>
+      <Setting label="Evening check-in"><input type="time" defaultValue="21:00" className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Setting>
+    </Card>
+    <Card title="Quiet Mode" desc="No proactive actions during these hours">
+      <Setting label="Enable quiet mode"><Toggle /></Setting>
+      <Setting label="Quiet from"><input type="time" defaultValue="23:00" className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Setting>
+      <Setting label="Quiet until"><input type="time" defaultValue="07:00" className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Setting>
+    </Card>
+  </>);
+}
+
+function NotificationsTab() {
   return (
-    <>
-      <Card title="Data Privacy" desc="Control what Aura stores">
-        <Setting label="Share anonymous analytics" desc="Help improve Aura (no personal data)">
-          <Toggle />
-        </Setting>
-        <Setting label="Data retention" desc="Auto-delete memories after (days). 0 = forever">
-          <input type="number" defaultValue={0} min={0} max={365} className="w-16 px-2 py-1 text-xs text-center border border-[var(--border)] rounded-lg bg-[var(--background)]" />
-        </Setting>
-      </Card>
-      <Card title="Danger Zone" desc="Irreversible actions">
-        <button className="w-full py-2.5 text-sm font-medium border border-red-500/30 text-red-400 rounded-lg hover:bg-red-500/5 transition-colors">🗑️ Delete all my data</button>
-      </Card>
-    </>
+    <Card title="Notifications" desc="How Aura alerts you">
+      <Setting label="In-app notifications"><Toggle on /></Setting>
+      <Setting label="Email digest"><Toggle /></Setting>
+      <Setting label="Notify on autonomous actions"><Toggle on /></Setting>
+      <Setting label="Notify on approvals needed"><Toggle on /></Setting>
+      <Setting label="Notify on errors"><Toggle on /></Setting>
+    </Card>
   );
 }
 
-// ─── Shared Components ───────────────────────────────────
+function RulesTab() {
+  const [rules, setRules] = useState<string[]>([]);
+  const [newRule, setNewRule] = useState('');
+
+  const addRule = () => {
+    if (!newRule.trim()) return;
+    setRules([...rules, newRule.trim()]);
+    setNewRule('');
+  };
+
+  return (
+    <Card title="Standing Rules" desc="Rules Aura always follows. You can also tell her rules in chat.">
+      <div className="flex gap-2">
+        <input value={newRule} onChange={e => setNewRule(e.target.value)} onKeyDown={e => e.key === 'Enter' && addRule()} placeholder='"Never delete emails from my boss"' className="flex-1 px-3 py-2 text-sm border border-[var(--border)] rounded-lg bg-[var(--background)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:ring-1 focus:ring-violet-500" />
+        <button onClick={addRule} disabled={!newRule.trim()} className="px-3 py-2 text-xs font-medium bg-violet-600 text-white rounded-lg hover:bg-violet-500 disabled:opacity-40">Add</button>
+      </div>
+      {rules.length === 0 ? (
+        <p className="text-xs text-[var(--muted-foreground)] text-center py-3">No rules yet. Add rules Aura should always follow.</p>
+      ) : (
+        <div className="space-y-1.5 mt-2">
+          {rules.map((rule, i) => (
+            <div key={i} className="flex items-center gap-2 p-2.5 border border-[var(--border)] rounded-lg">
+              <p className="flex-1 text-xs">{rule}</p>
+              <button onClick={() => setRules(rules.filter((_, j) => j !== i))} className="text-[var(--muted-foreground)] hover:text-red-400 text-xs">✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function PrivacyTab() {
+  return (<>
+    <Card title="Data Storage" desc="What Aura stores">
+      <Setting label="Store conversations"><Toggle on /></Setting>
+      <Setting label="Store memories (facts)"><Toggle on /></Setting>
+      <Setting label="Data retention (days, 0=forever)"><NumInput defaultValue={0} /></Setting>
+    </Card>
+    <Card title="Your Data" desc="Export or delete">
+      <button className="w-full py-2.5 text-sm font-medium border border-[var(--border)] rounded-lg hover:bg-[var(--muted)]/50">📥 Export all data</button>
+      <button className="w-full py-2.5 text-sm font-medium border border-red-500/30 text-red-400 rounded-lg hover:bg-red-500/5">🗑️ Delete all data</button>
+    </Card>
+  </>);
+}
+
+function LimitsTab() {
+  return (
+    <Card title="Usage Limits" desc="Prevent runaway autonomous actions">
+      <Setting label="Daily action limit"><NumInput defaultValue={50} /></Setting>
+      <Setting label="Monthly token budget"><NumInput defaultValue={1000000} /></Setting>
+      <Setting label="Pause on limit hit"><Toggle on /></Setting>
+    </Card>
+  );
+}
+
+// ─── Shared ──────────────────────────────────────────────
 
 function Card({ title, desc, children }: { title: string; desc: string; children: React.ReactNode }) {
-  return (
-    <div className="border border-[var(--border)] rounded-xl p-4 space-y-3">
-      <div>
-        <p className="text-sm font-semibold">{title}</p>
-        <p className="text-[11px] text-[var(--muted-foreground)]">{desc}</p>
-      </div>
-      {children}
-    </div>
-  );
+  return <div className="border border-[var(--border)] rounded-xl p-4 space-y-3"><div><p className="text-sm font-semibold">{title}</p><p className="text-[11px] text-[var(--muted-foreground)]">{desc}</p></div>{children}</div>;
 }
 
-function Setting({ label, desc, children }: { label: string; desc: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3 py-1">
-      <div className="flex-1 min-w-0">
-        <p className="text-[13px] font-medium">{label}</p>
-        <p className="text-[10px] text-[var(--muted-foreground)]">{desc}</p>
-      </div>
-      {children}
-    </div>
-  );
+function Setting({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="flex items-center justify-between gap-3 py-1"><p className="text-[13px] font-medium flex-1">{label}</p>{children}</div>;
 }
 
-function Toggle({ defaultOn = false }: { defaultOn?: boolean }) {
-  const [on, setOn] = useState(defaultOn);
-  return (
-    <button onClick={() => setOn(!on)} className={`shrink-0 w-9 h-5 rounded-full transition-colors ${on ? 'bg-violet-500' : 'bg-[var(--border)]'}`}>
-      <span className={`block w-4 h-4 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${on ? 'translate-x-4' : ''}`} />
-    </button>
-  );
+function Toggle({ on = false }: { on?: boolean }) {
+  const [v, setV] = useState(on);
+  return <button onClick={() => setV(!v)} className={`shrink-0 w-9 h-5 rounded-full transition-colors ${v ? 'bg-violet-500' : 'bg-[var(--border)]'}`}><span className={`block w-4 h-4 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${v ? 'translate-x-4' : ''}`}/></button>;
+}
+
+function Sel({ options }: { options: string[] }) {
+  return <select className="px-2 py-1.5 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]">{options.map(o => <option key={o}>{o}</option>)}</select>;
+}
+
+function NumInput({ defaultValue, min, max, step }: { defaultValue: number; min?: number; max?: number; step?: number }) {
+  return <input type="number" defaultValue={defaultValue} min={min} max={max} step={step} className="w-20 px-2 py-1 text-xs text-center border border-[var(--border)] rounded-lg bg-[var(--background)]" />;
 }

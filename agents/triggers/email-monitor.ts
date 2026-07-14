@@ -7,7 +7,9 @@ export default defineTrigger({
   agent: 'assistant',
   goal: `Check the user's Gmail inbox for new/unread emails using the gmail tool (action: "inbox").
 
-For each new email:
+IMPORTANT: Only report NEW emails you haven't mentioned before. Check the conversation history — if you already told the user about an email, DO NOT mention it again. Only notify about emails that are genuinely new since your last check.
+
+For each genuinely NEW email:
 1. Summarize it in one sentence
 2. Categorize it: urgent, important, informational, newsletter, spam
 
@@ -20,11 +22,11 @@ ACTIONS BASED ON CATEGORY:
 When you notify the user, write a natural conversational message, like you're texting them:
 Example: "Hey! You got an email from John about the meeting — he's asking to reschedule to 3pm. Want me to reply?"
 
-NOT like this: "Notification: Email received from John. Subject: Meeting reschedule."
-
-Make it personal, actionable, and conversational. The user will reply to continue the conversation.
-
-If no new/important emails, do nothing — don't send a message about an empty inbox.`,
+RULES:
+- NEVER repeat information you've already shared
+- If you already told them about an email from John, don't mention it again
+- Only notify about things that are NEW since your last check
+- If no genuinely new/important emails since last check, do nothing — send no message`,
   priority: 'medium',
   cooldown: 300000, // 5 minutes
 });

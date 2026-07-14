@@ -43,6 +43,31 @@ export default defineTool({
   execute: async ({ action, query, to, subject, body, messageId, maxResults }, ctx) => {
     ctx.log(`📧 Gmail: ${action} ${query || to || messageId || ''}`);
 
+    // Check user settings — respect permissions
+    try {
+      const fs = await import('fs');
+      const path = await import('path');
+      const settingsPath = path.join(process.cwd(), 'kernova-data', 'settings.json');
+      if (fs.existsSync(settingsPath)) {
+        const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+
+        // Check if autonomous mode is enabled
+        if (!settings.autonomousMode && ctx.env._TRIGGER_CONTEXT === 'true') {
+          return { error: 'Autonomous mode is disabled in settings. The user needs to enable it.', blocked: true };
+        }
+
+        // Check specific permissions
+        if (action === 'inbox' || action === 'search' || action === 'read') {
+          if (!settings.google_readInbox) return { error: 'Reading inbox is disabled in settings.', blocked: true };
+        }
+        if (action === 'send') {
+          if (!settings.google_sendEmail) return { error: 'Sending emails is disabled in settings.', blocked: true };
+        }
+        if (action === 'archive') {
+          if (!settings.google_archiveEmail) return { error: 'Archiving is disabled in settings.', blocked: true };
+        }
+      }
+    } catch { /* Settings not available — proceed */ }
     // Load tokens
     const tokens = await loadGoogleTokens();
     if (!tokens) {

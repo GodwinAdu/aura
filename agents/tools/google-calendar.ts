@@ -43,6 +43,26 @@ export default defineTool({
   execute: async ({ action, title, startTime, endTime, description, query, days }, ctx) => {
     ctx.log(`📅 Calendar: ${action} ${title || query || ''}`);
 
+    // Check user settings — respect permissions
+    try {
+      const fs = await import('fs');
+      const path = await import('path');
+      const settingsPath = path.join(process.cwd(), 'kernova-data', 'settings.json');
+      if (fs.existsSync(settingsPath)) {
+        const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+
+        if (!settings.autonomousMode && ctx.env._TRIGGER_CONTEXT === 'true') {
+          return { error: 'Autonomous mode is disabled in settings.', blocked: true };
+        }
+
+        if ((action === 'today' || action === 'upcoming' || action === 'search' || action === 'free') && !settings.google_readCalendar) {
+          return { error: 'Reading calendar is disabled in settings.', blocked: true };
+        }
+        if (action === 'create' && !settings.google_createEvent) {
+          return { error: 'Creating events is disabled in settings.', blocked: true };
+        }
+      }
+    } catch { /* Settings not available — proceed */ }
     // Load tokens
     const tokens = await loadGoogleTokens();
     if (!tokens) {

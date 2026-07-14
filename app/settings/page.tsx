@@ -67,31 +67,69 @@ function GeneralTab() {
 
 function IntegrationsTab() {
   const [googleStatus, setGoogleStatus] = useState<{ connected: boolean; email?: string; name?: string } | null>(null);
+  const [capabilities, setCapabilities] = useState({
+    readInbox: true,
+    sendEmail: true,
+    archiveEmail: false,
+    deleteEmail: false,
+    readCalendar: true,
+    createEvent: true,
+    deleteEvent: false,
+    autoReadInbox: false,
+    autoSendEmail: false,
+    autoArchive: false,
+    autoCreateEvent: false,
+  });
 
   useEffect(() => {
     fetch('/api/integrations').then(r => r.json()).then(d => setGoogleStatus(d.google)).catch(() => {});
   }, []);
 
+  const toggleCap = (key: string) => {
+    setCapabilities(prev => ({ ...prev, [key]: !prev[key as keyof typeof prev] }));
+  };
+
   return (
     <Card title="Integrations" desc="Connect services so Aura can act on your behalf">
       <div className="space-y-2">
-        {/* Google — real connection */}
-        <div className="flex items-center justify-between p-3 border border-[var(--border)] rounded-lg">
-          <div className="flex items-center gap-3">
-            <span className="text-xl">🔗</span>
-            <div>
-              <p className="text-sm font-medium">Google (Gmail + Calendar)</p>
-              <p className="text-[10px] text-[var(--muted-foreground)]">
-                {googleStatus?.connected ? `Connected as ${googleStatus.email}` : 'Read emails, send replies, manage calendar'}
-              </p>
+        {/* Google — real connection with capabilities */}
+        <div className="border border-[var(--border)] rounded-lg overflow-hidden">
+          <div className="flex items-center justify-between p-3">
+            <div className="flex items-center gap-3">
+              <span className="text-xl">🔗</span>
+              <div>
+                <p className="text-sm font-medium">Google (Gmail + Calendar)</p>
+                <p className="text-[10px] text-[var(--muted-foreground)]">
+                  {googleStatus?.connected ? `Connected as ${googleStatus.email}` : 'Read emails, send replies, manage calendar'}
+                </p>
+              </div>
             </div>
+            {googleStatus?.connected ? (
+              <span className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-emerald-500/10 text-emerald-400">✓ Connected</span>
+            ) : (
+              <a href="/api/auth/google" className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-violet-500/10 text-violet-400 hover:bg-violet-500/20">Connect</a>
+            )}
           </div>
-          {googleStatus?.connected ? (
-            <span className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-emerald-500/10 text-emerald-400">✓ Connected</span>
-          ) : (
-            <a href="/api/auth/google" className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-violet-500/10 text-violet-400 hover:bg-violet-500/20">
-              Connect
-            </a>
+
+          {/* Capabilities — show when connected */}
+          {googleStatus?.connected && (
+            <div className="border-t border-[var(--border)] p-3 space-y-1">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-[11px] font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">Permissions</p>
+                <div className="flex gap-6 text-[9px] text-[var(--muted-foreground)]">
+                  <span>Enabled</span>
+                  <span>Auto</span>
+                </div>
+              </div>
+
+              <CapRow label="Read inbox" desc="View email subjects and content" on={capabilities.readInbox} auto={capabilities.autoReadInbox} onToggle={() => toggleCap('readInbox')} onAuto={() => toggleCap('autoReadInbox')} />
+              <CapRow label="Send emails" desc="Compose and send on your behalf" on={capabilities.sendEmail} auto={capabilities.autoSendEmail} onToggle={() => toggleCap('sendEmail')} onAuto={() => toggleCap('autoSendEmail')} risk />
+              <CapRow label="Archive emails" desc="Move emails out of inbox" on={capabilities.archiveEmail} auto={capabilities.autoArchive} onToggle={() => toggleCap('archiveEmail')} onAuto={() => toggleCap('autoArchive')} />
+              <CapRow label="Delete emails" desc="Permanently delete emails" on={capabilities.deleteEmail} auto={false} onToggle={() => toggleCap('deleteEmail')} onAuto={() => {}} risk />
+              <CapRow label="Read calendar" desc="View events and schedule" on={capabilities.readCalendar} auto={false} onToggle={() => toggleCap('readCalendar')} onAuto={() => {}} />
+              <CapRow label="Create events" desc="Add new calendar events" on={capabilities.createEvent} auto={capabilities.autoCreateEvent} onToggle={() => toggleCap('createEvent')} onAuto={() => toggleCap('autoCreateEvent')} />
+              <CapRow label="Delete events" desc="Remove calendar events" on={capabilities.deleteEvent} auto={false} onToggle={() => toggleCap('deleteEvent')} onAuto={() => {}} risk />
+            </div>
           )}
         </div>
 
@@ -115,16 +153,33 @@ function IntegrationsTab() {
           </div>
         ))}
       </div>
-
-      {googleStatus?.connected && (
-        <div className="mt-3 p-3 border border-emerald-500/20 rounded-lg bg-emerald-500/5">
-          <p className="text-xs text-emerald-400 font-medium mb-1">✓ Google Connected</p>
-          <p className="text-[10px] text-[var(--muted-foreground)]">
-            Aura can now read your emails, send replies, and manage your calendar. Control permissions in the Rules tab.
-          </p>
-        </div>
-      )}
     </Card>
+  );
+}
+
+function CapRow({ label, desc, on, auto, onToggle, onAuto, risk }: { label: string; desc: string; on: boolean; auto: boolean; onToggle: () => void; onAuto: () => void; risk?: boolean }) {
+  return (
+    <div className="flex items-center justify-between py-1.5">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-1.5">
+          <p className="text-[12px] font-medium">{label}</p>
+          {risk && <span className="text-[8px] px-1 bg-red-500/10 text-red-400 rounded">Risk</span>}
+        </div>
+        <p className="text-[9px] text-[var(--muted-foreground)]">{desc}</p>
+      </div>
+      <div className="flex gap-4 shrink-0">
+        <MiniToggle on={on} onToggle={onToggle} />
+        <MiniToggle on={auto} onToggle={onAuto} color="purple" />
+      </div>
+    </div>
+  );
+}
+
+function MiniToggle({ on, onToggle, color = 'violet' }: { on: boolean; onToggle: () => void; color?: string }) {
+  return (
+    <button onClick={onToggle} className={`w-7 h-3.5 rounded-full transition-colors ${on ? (color === 'purple' ? 'bg-purple-500' : 'bg-violet-500') : 'bg-[var(--border)]'}`}>
+      <span className={`block w-3 h-3 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${on ? 'translate-x-3.5' : ''}`} />
+    </button>
   );
 }
 

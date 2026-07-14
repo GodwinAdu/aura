@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
 
     if (res.ok) {
       const data = await res.json();
+      console.log(data,"testing")
       return NextResponse.json(data);
     }
 

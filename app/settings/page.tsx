@@ -1,10 +1,32 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 
 export default function SettingsPage() {
+  const [settings, setSettings] = useState<Record<string, any> | null>(null);
   const [activeTab, setActiveTab] = useState('general');
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [googleStatus, setGoogleStatus] = useState<{ connected: boolean; email?: string } | null>(null);
+
+  // Load settings + integration status
+  useEffect(() => {
+    fetch('/api/settings').then(r => r.json()).then(setSettings).catch(() => {});
+    fetch('/api/integrations').then(r => r.json()).then(d => setGoogleStatus(d.google)).catch(() => {});
+  }, []);
+
+  const update = useCallback(async (key: string, value: unknown) => {
+    if (!settings) return;
+    const updated = { ...settings, [key]: value };
+    setSettings(updated);
+    setSaving(true); setSaved(false);
+    await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [key]: value }) });
+    setSaving(false); setSaved(true);
+    setTimeout(() => setSaved(false), 1500);
+  }, [settings]);
+
+  if (!settings) return <div className="flex items-center justify-center h-[100dvh]"><div className="w-6 h-6 border-2 border-violet-500 border-t-transparent rounded-full animate-spin" /></div>;
 
   const tabs = [
     { id: 'general', label: 'General', icon: '⚙️' },
@@ -21,191 +43,117 @@ export default function SettingsPage() {
       <div className="shrink-0 px-4 pt-4 pb-2 border-b border-[var(--border)]">
         <div className="flex items-center justify-between mb-3">
           <Link href="/chat" className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">← Back</Link>
-          <h1 className="text-lg font-semibold">Settings</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-semibold">Settings</h1>
+            {saved && <span className="text-[10px] text-emerald-400 font-medium">✓ Saved</span>}
+            {saving && <span className="text-[10px] text-[var(--muted-foreground)]">Saving...</span>}
+          </div>
           <div className="w-10" />
         </div>
         <div className="flex gap-1 overflow-x-auto pb-1 no-scrollbar">
           {tabs.map(tab => (
             <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${activeTab === tab.id ? 'bg-violet-500/10 text-violet-400' : 'text-[var(--muted-foreground)] hover:bg-[var(--muted)]/50'}`}>
-              <span className="text-sm">{tab.icon}</span>
-              <span>{tab.label}</span>
+              <span className="text-sm">{tab.icon}</span><span>{tab.label}</span>
             </button>
           ))}
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 max-w-2xl mx-auto w-full">
-        {activeTab === 'general' && <GeneralTab />}
-        {activeTab === 'integrations' && <IntegrationsTab />}
-        {activeTab === 'schedule' && <ScheduleTab />}
-        {activeTab === 'notifications' && <NotificationsTab />}
+        {activeTab === 'general' && <GeneralTab s={settings} u={update} />}
+        {activeTab === 'integrations' && <IntegrationsTab s={settings} u={update} google={googleStatus} />}
+        {activeTab === 'schedule' && <ScheduleTab s={settings} u={update} />}
+        {activeTab === 'notifications' && <NotificationsTab s={settings} u={update} />}
         {activeTab === 'rules' && <RulesTab />}
-        {activeTab === 'privacy' && <PrivacyTab />}
-        {activeTab === 'limits' && <LimitsTab />}
+        {activeTab === 'privacy' && <PrivacyTab s={settings} u={update} />}
+        {activeTab === 'limits' && <LimitsTab s={settings} u={update} />}
       </div>
     </div>
   );
 }
 
-function GeneralTab() {
+function GeneralTab({ s, u }: { s: Record<string, any>; u: (k: string, v: any) => void }) {
   return (<>
     <Card title="Agent Behavior" desc="How Aura responds and acts">
-      <Setting label="Response style"><Sel options={['Casual & friendly', 'Professional', 'Concise']} /></Setting>
-      <Setting label="Proactive suggestions"><Toggle on /></Setting>
-      <Setting label="Confirm destructive actions"><Toggle on /></Setting>
+      <Row label="Response style"><Sel value={s.responseStyle} options={[['casual','Casual & friendly'],['professional','Professional'],['concise','Concise']]} onChange={v=>u('responseStyle',v)} /></Row>
+      <Row label="Proactive suggestions"><Tog on={s.proactiveSuggestions} set={v=>u('proactiveSuggestions',v)} /></Row>
+      <Row label="Confirm before risky actions"><Tog on={s.confirmDestructive} set={v=>u('confirmDestructive',v)} /></Row>
     </Card>
     <Card title="Autonomous Mode" desc="Let Aura act without asking">
-      <Setting label="Enable autonomous mode"><Toggle /></Setting>
-      <Setting label="Max actions per run"><NumInput defaultValue={10} /></Setting>
+      <Row label="Enable autonomous mode"><Tog on={s.autonomousMode} set={v=>u('autonomousMode',v)} /></Row>
+      <Row label="Max actions per day"><Num value={s.maxDailyActions} set={v=>u('maxDailyActions',v)} /></Row>
     </Card>
     <Card title="Model" desc="AI model configuration">
-      <Setting label="Model"><Sel options={['GPT-4o', 'GPT-4o-mini', 'Claude 3.5']} /></Setting>
-      <Setting label="Temperature"><NumInput defaultValue={0.7} min={0} max={2} step={0.1} /></Setting>
+      <Row label="Model"><Sel value={s.model} options={[['gpt-4o','GPT-4o'],['gpt-4o-mini','GPT-4o-mini']]} onChange={v=>u('model',v)} /></Row>
     </Card>
   </>);
 }
 
-function IntegrationsTab() {
-  const [googleStatus, setGoogleStatus] = useState<{ connected: boolean; email?: string; name?: string } | null>(null);
-  const [capabilities, setCapabilities] = useState({
-    readInbox: true,
-    sendEmail: true,
-    archiveEmail: false,
-    deleteEmail: false,
-    readCalendar: true,
-    createEvent: true,
-    deleteEvent: false,
-    autoReadInbox: false,
-    autoSendEmail: false,
-    autoArchive: false,
-    autoCreateEvent: false,
-  });
-
-  useEffect(() => {
-    fetch('/api/integrations').then(r => r.json()).then(d => setGoogleStatus(d.google)).catch(() => {});
-  }, []);
-
-  const toggleCap = (key: string) => {
-    setCapabilities(prev => ({ ...prev, [key]: !prev[key as keyof typeof prev] }));
-  };
-
+function IntegrationsTab({ s, u, google }: { s: Record<string, any>; u: (k: string, v: any) => void; google: any }) {
   return (
     <Card title="Integrations" desc="Connect services so Aura can act on your behalf">
-      <div className="space-y-2">
-        {/* Google — real connection with capabilities */}
-        <div className="border border-[var(--border)] rounded-lg overflow-hidden">
-          <div className="flex items-center justify-between p-3">
-            <div className="flex items-center gap-3">
-              <span className="text-xl">🔗</span>
-              <div>
-                <p className="text-sm font-medium">Google (Gmail + Calendar)</p>
-                <p className="text-[10px] text-[var(--muted-foreground)]">
-                  {googleStatus?.connected ? `Connected as ${googleStatus.email}` : 'Read emails, send replies, manage calendar'}
-                </p>
-              </div>
+      {/* Google */}
+      <div className="border border-[var(--border)] rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between p-3">
+          <div className="flex items-center gap-3">
+            <span className="text-xl">🔗</span>
+            <div>
+              <p className="text-sm font-medium">Google (Gmail + Calendar)</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">{google?.connected ? `${google.email}` : 'Not connected'}</p>
             </div>
-            {googleStatus?.connected ? (
-              <span className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-emerald-500/10 text-emerald-400">✓ Connected</span>
-            ) : (
-              <a href="/api/auth/google" className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-violet-500/10 text-violet-400 hover:bg-violet-500/20">Connect</a>
-            )}
           </div>
-
-          {/* Capabilities — show when connected */}
-          {googleStatus?.connected && (
-            <div className="border-t border-[var(--border)] p-3 space-y-1">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-[11px] font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">Permissions</p>
-                <div className="flex gap-6 text-[9px] text-[var(--muted-foreground)]">
-                  <span>Enabled</span>
-                  <span>Auto</span>
-                </div>
-              </div>
-
-              <CapRow label="Read inbox" desc="View email subjects and content" on={capabilities.readInbox} auto={capabilities.autoReadInbox} onToggle={() => toggleCap('readInbox')} onAuto={() => toggleCap('autoReadInbox')} />
-              <CapRow label="Send emails" desc="Compose and send on your behalf" on={capabilities.sendEmail} auto={capabilities.autoSendEmail} onToggle={() => toggleCap('sendEmail')} onAuto={() => toggleCap('autoSendEmail')} risk />
-              <CapRow label="Archive emails" desc="Move emails out of inbox" on={capabilities.archiveEmail} auto={capabilities.autoArchive} onToggle={() => toggleCap('archiveEmail')} onAuto={() => toggleCap('autoArchive')} />
-              <CapRow label="Delete emails" desc="Permanently delete emails" on={capabilities.deleteEmail} auto={false} onToggle={() => toggleCap('deleteEmail')} onAuto={() => {}} risk />
-              <CapRow label="Read calendar" desc="View events and schedule" on={capabilities.readCalendar} auto={false} onToggle={() => toggleCap('readCalendar')} onAuto={() => {}} />
-              <CapRow label="Create events" desc="Add new calendar events" on={capabilities.createEvent} auto={capabilities.autoCreateEvent} onToggle={() => toggleCap('createEvent')} onAuto={() => toggleCap('autoCreateEvent')} />
-              <CapRow label="Delete events" desc="Remove calendar events" on={capabilities.deleteEvent} auto={false} onToggle={() => toggleCap('deleteEvent')} onAuto={() => {}} risk />
-            </div>
-          )}
+          {google?.connected ? <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-medium">✓ Active</span> : <a href="/api/auth/google" className="text-[10px] px-2.5 py-1 rounded-full bg-violet-500/10 text-violet-400 hover:bg-violet-500/20 font-medium">Connect</a>}
         </div>
 
-        {/* Others — coming soon */}
-        {[
-          { name: 'Notion', icon: '📝', desc: 'Sync notes and docs' },
-          { name: 'Slack', icon: '💬', desc: 'Messages' },
-          { name: 'GitHub', icon: '🐙', desc: 'Repos & PRs' },
-          { name: 'Spotify', icon: '🎵', desc: 'Music' },
-          { name: 'WhatsApp', icon: '📱', desc: 'Messages' },
-        ].map(i => (
-          <div key={i.name} className="flex items-center justify-between p-3 border border-[var(--border)] rounded-lg">
-            <div className="flex items-center gap-3">
-              <span className="text-xl">{i.icon}</span>
-              <div>
-                <p className="text-sm font-medium">{i.name}</p>
-                <p className="text-[10px] text-[var(--muted-foreground)]">{i.desc}</p>
-              </div>
-            </div>
-            <span className="text-[10px] px-2.5 py-1 rounded-full font-medium bg-[var(--muted)] text-[var(--muted-foreground)]">Soon</span>
+        {google?.connected && (
+          <div className="border-t border-[var(--border)] p-3 space-y-1.5">
+            <div className="flex items-center justify-between mb-2"><p className="text-[10px] font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">Permissions</p><div className="flex gap-5 text-[8px] text-[var(--muted-foreground)]"><span>On</span><span>Auto</span></div></div>
+            <CapRow label="Read inbox" desc="View emails" on={s.google_readInbox} auto={s.google_autoReadInbox} onOn={()=>u('google_readInbox',!s.google_readInbox)} onAuto={()=>u('google_autoReadInbox',!s.google_autoReadInbox)} />
+            <CapRow label="Send emails" desc="Send on your behalf" on={s.google_sendEmail} auto={s.google_autoSendEmail} onOn={()=>u('google_sendEmail',!s.google_sendEmail)} onAuto={()=>u('google_autoSendEmail',!s.google_autoSendEmail)} risk />
+            <CapRow label="Archive emails" desc="Organize inbox" on={s.google_archiveEmail} auto={s.google_autoArchive} onOn={()=>u('google_archiveEmail',!s.google_archiveEmail)} onAuto={()=>u('google_autoArchive',!s.google_autoArchive)} />
+            <CapRow label="Delete emails" desc="Permanently remove" on={s.google_deleteEmail} auto={false} onOn={()=>u('google_deleteEmail',!s.google_deleteEmail)} onAuto={()=>{}} risk />
+            <CapRow label="Read calendar" desc="View schedule" on={s.google_readCalendar} auto={false} onOn={()=>u('google_readCalendar',!s.google_readCalendar)} onAuto={()=>{}} />
+            <CapRow label="Create events" desc="Add to calendar" on={s.google_createEvent} auto={s.google_autoCreateEvent} onOn={()=>u('google_createEvent',!s.google_createEvent)} onAuto={()=>u('google_autoCreateEvent',!s.google_autoCreateEvent)} />
+            <CapRow label="Delete events" desc="Remove events" on={s.google_deleteEvent} auto={false} onOn={()=>u('google_deleteEvent',!s.google_deleteEvent)} onAuto={()=>{}} risk />
           </div>
-        ))}
+        )}
       </div>
+
+      {/* Coming soon */}
+      {['Notion 📝', 'Slack 💬', 'GitHub 🐙', 'WhatsApp 📱'].map(n => (
+        <div key={n} className="flex items-center justify-between p-3 border border-[var(--border)] rounded-lg opacity-60">
+          <p className="text-sm">{n}</p><span className="text-[9px] px-2 py-0.5 rounded-full bg-[var(--muted)] text-[var(--muted-foreground)]">Soon</span>
+        </div>
+      ))}
     </Card>
   );
 }
 
-function CapRow({ label, desc, on, auto, onToggle, onAuto, risk }: { label: string; desc: string; on: boolean; auto: boolean; onToggle: () => void; onAuto: () => void; risk?: boolean }) {
-  return (
-    <div className="flex items-center justify-between py-1.5">
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5">
-          <p className="text-[12px] font-medium">{label}</p>
-          {risk && <span className="text-[8px] px-1 bg-red-500/10 text-red-400 rounded">Risk</span>}
-        </div>
-        <p className="text-[9px] text-[var(--muted-foreground)]">{desc}</p>
-      </div>
-      <div className="flex gap-4 shrink-0">
-        <MiniToggle on={on} onToggle={onToggle} />
-        <MiniToggle on={auto} onToggle={onAuto} color="purple" />
-      </div>
-    </div>
-  );
-}
-
-function MiniToggle({ on, onToggle, color = 'violet' }: { on: boolean; onToggle: () => void; color?: string }) {
-  return (
-    <button onClick={onToggle} className={`w-7 h-3.5 rounded-full transition-colors ${on ? (color === 'purple' ? 'bg-purple-500' : 'bg-violet-500') : 'bg-[var(--border)]'}`}>
-      <span className={`block w-3 h-3 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${on ? 'translate-x-3.5' : ''}`} />
-    </button>
-  );
-}
-
-function ScheduleTab() {
+function ScheduleTab({ s, u }: { s: Record<string, any>; u: (k: string, v: any) => void }) {
   return (<>
-    <Card title="Timezone & Hours" desc="When Aura is active">
-      <Setting label="Timezone"><Sel options={['Africa/Accra (GMT)', 'America/New_York (EST)', 'Europe/London (GMT)', 'Asia/Tokyo (JST)']} /></Setting>
-      <Setting label="Morning briefing"><input type="time" defaultValue="08:00" className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Setting>
-      <Setting label="Evening check-in"><input type="time" defaultValue="21:00" className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Setting>
+    <Card title="Schedule" desc="When Aura is active and sends messages">
+      <Row label="Timezone"><Sel value={s.timezone} options={[['Africa/Accra','Africa/Accra (GMT)'],['America/New_York','US Eastern'],['Europe/London','London'],['Asia/Tokyo','Tokyo']]} onChange={v=>u('timezone',v)} /></Row>
+      <Row label="Morning briefing"><input type="time" value={s.morningBriefing} onChange={e=>u('morningBriefing',e.target.value)} className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Row>
+      <Row label="Evening check-in"><input type="time" value={s.eveningCheckin} onChange={e=>u('eveningCheckin',e.target.value)} className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Row>
     </Card>
-    <Card title="Quiet Mode" desc="No proactive actions during these hours">
-      <Setting label="Enable quiet mode"><Toggle /></Setting>
-      <Setting label="Quiet from"><input type="time" defaultValue="23:00" className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Setting>
-      <Setting label="Quiet until"><input type="time" defaultValue="07:00" className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Setting>
+    <Card title="Quiet Mode" desc="No proactive messages during these hours">
+      <Row label="Enable quiet mode"><Tog on={s.quietModeEnabled} set={v=>u('quietModeEnabled',v)} /></Row>
+      {s.quietModeEnabled && <>
+        <Row label="From"><input type="time" value={s.quietModeStart} onChange={e=>u('quietModeStart',e.target.value)} className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Row>
+        <Row label="Until"><input type="time" value={s.quietModeEnd} onChange={e=>u('quietModeEnd',e.target.value)} className="px-2 py-1 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]" /></Row>
+      </>}
     </Card>
   </>);
 }
 
-function NotificationsTab() {
+function NotificationsTab({ s, u }: { s: Record<string, any>; u: (k: string, v: any) => void }) {
   return (
     <Card title="Notifications" desc="How Aura alerts you">
-      <Setting label="In-app notifications"><Toggle on /></Setting>
-      <Setting label="Email digest"><Toggle /></Setting>
-      <Setting label="Notify on autonomous actions"><Toggle on /></Setting>
-      <Setting label="Notify on approvals needed"><Toggle on /></Setting>
-      <Setting label="Notify on errors"><Toggle on /></Setting>
+      <Row label="In-app notifications"><Tog on={s.notifyInApp} set={v=>u('notifyInApp',v)} /></Row>
+      <Row label="Email notifications"><Tog on={s.notifyEmail} set={v=>u('notifyEmail',v)} /></Row>
+      <Row label="Notify on actions taken"><Tog on={s.notifyOnAction} set={v=>u('notifyOnAction',v)} /></Row>
+      <Row label="Notify on approvals needed"><Tog on={s.notifyOnApproval} set={v=>u('notifyOnApproval',v)} /></Row>
+      <Row label="Notify on errors"><Tog on={s.notifyOnError} set={v=>u('notifyOnError',v)} /></Row>
     </Card>
   );
 }
@@ -214,40 +162,33 @@ function RulesTab() {
   const [rules, setRules] = useState<string[]>([]);
   const [newRule, setNewRule] = useState('');
 
-  const addRule = () => {
-    if (!newRule.trim()) return;
-    setRules([...rules, newRule.trim()]);
-    setNewRule('');
-  };
+  const add = () => { if (!newRule.trim()) return; setRules([...rules, newRule.trim()]); setNewRule(''); };
+  const remove = (i: number) => setRules(rules.filter((_, j) => j !== i));
 
   return (
-    <Card title="Standing Rules" desc="Rules Aura always follows. You can also tell her rules in chat.">
+    <Card title="Standing Rules" desc="Rules Aura ALWAYS follows. These override default behavior.">
       <div className="flex gap-2">
-        <input value={newRule} onChange={e => setNewRule(e.target.value)} onKeyDown={e => e.key === 'Enter' && addRule()} placeholder='"Never delete emails from my boss"' className="flex-1 px-3 py-2 text-sm border border-[var(--border)] rounded-lg bg-[var(--background)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:ring-1 focus:ring-violet-500" />
-        <button onClick={addRule} disabled={!newRule.trim()} className="px-3 py-2 text-xs font-medium bg-violet-600 text-white rounded-lg hover:bg-violet-500 disabled:opacity-40">Add</button>
+        <input value={newRule} onChange={e => setNewRule(e.target.value)} onKeyDown={e => e.key === 'Enter' && add()} placeholder='"Never send emails without asking me first"' className="flex-1 px-3 py-2 text-sm border border-[var(--border)] rounded-lg bg-[var(--background)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:ring-1 focus:ring-violet-500" />
+        <button onClick={add} disabled={!newRule.trim()} className="px-3 py-2 text-xs font-medium bg-violet-600 text-white rounded-lg hover:bg-violet-500 disabled:opacity-40">Add</button>
       </div>
-      {rules.length === 0 ? (
-        <p className="text-xs text-[var(--muted-foreground)] text-center py-3">No rules yet. Add rules Aura should always follow.</p>
-      ) : (
-        <div className="space-y-1.5 mt-2">
-          {rules.map((rule, i) => (
-            <div key={i} className="flex items-center gap-2 p-2.5 border border-[var(--border)] rounded-lg">
-              <p className="flex-1 text-xs">{rule}</p>
-              <button onClick={() => setRules(rules.filter((_, j) => j !== i))} className="text-[var(--muted-foreground)] hover:text-red-400 text-xs">✕</button>
-            </div>
-          ))}
-        </div>
+      {rules.length === 0 ? <p className="text-xs text-[var(--muted-foreground)] text-center py-3">No rules yet. Example: &quot;Always ask before sending emails&quot;</p> : (
+        <div className="space-y-1.5 mt-2">{rules.map((r, i) => (
+          <div key={i} className="flex items-center gap-2 p-2.5 border border-[var(--border)] rounded-lg">
+            <p className="flex-1 text-xs">{r}</p>
+            <button onClick={() => remove(i)} className="text-[var(--muted-foreground)] hover:text-red-400 text-xs">✕</button>
+          </div>
+        ))}</div>
       )}
     </Card>
   );
 }
 
-function PrivacyTab() {
+function PrivacyTab({ s, u }: { s: Record<string, any>; u: (k: string, v: any) => void }) {
   return (<>
     <Card title="Data Storage" desc="What Aura stores">
-      <Setting label="Store conversations"><Toggle on /></Setting>
-      <Setting label="Store memories (facts)"><Toggle on /></Setting>
-      <Setting label="Data retention (days, 0=forever)"><NumInput defaultValue={0} /></Setting>
+      <Row label="Store conversations"><Tog on={s.storeConversations} set={v=>u('storeConversations',v)} /></Row>
+      <Row label="Store memories (facts)"><Tog on={s.storeMemories} set={v=>u('storeMemories',v)} /></Row>
+      <Row label="Retention (days, 0=forever)"><Num value={s.dataRetentionDays} set={v=>u('dataRetentionDays',v)} /></Row>
     </Card>
     <Card title="Your Data" desc="Export or delete">
       <button className="w-full py-2.5 text-sm font-medium border border-[var(--border)] rounded-lg hover:bg-[var(--muted)]/50">📥 Export all data</button>
@@ -256,35 +197,49 @@ function PrivacyTab() {
   </>);
 }
 
-function LimitsTab() {
+function LimitsTab({ s, u }: { s: Record<string, any>; u: (k: string, v: any) => void }) {
   return (
-    <Card title="Usage Limits" desc="Prevent runaway autonomous actions">
-      <Setting label="Daily action limit"><NumInput defaultValue={50} /></Setting>
-      <Setting label="Monthly token budget"><NumInput defaultValue={1000000} /></Setting>
-      <Setting label="Pause on limit hit"><Toggle on /></Setting>
+    <Card title="Usage Limits" desc="Prevent runaway actions">
+      <Row label="Daily action limit"><Num value={s.dailyActionLimit} set={v=>u('dailyActionLimit',v)} /></Row>
+      <Row label="Monthly token budget"><Num value={s.monthlyTokenBudget} set={v=>u('monthlyTokenBudget',v)} /></Row>
+      <Row label="Pause on limit hit"><Tog on={s.pauseOnLimit} set={v=>u('pauseOnLimit',v)} /></Row>
     </Card>
   );
 }
 
-// ─── Shared ──────────────────────────────────────────────
+// ─── Shared Components ─────────────────────────────────
 
 function Card({ title, desc, children }: { title: string; desc: string; children: React.ReactNode }) {
   return <div className="border border-[var(--border)] rounded-xl p-4 space-y-3"><div><p className="text-sm font-semibold">{title}</p><p className="text-[11px] text-[var(--muted-foreground)]">{desc}</p></div>{children}</div>;
 }
 
-function Setting({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="flex items-center justify-between gap-3 py-1"><p className="text-[13px] font-medium flex-1">{label}</p>{children}</div>;
 }
 
-function Toggle({ on = false }: { on?: boolean }) {
-  const [v, setV] = useState(on);
-  return <button onClick={() => setV(!v)} className={`shrink-0 w-9 h-5 rounded-full transition-colors ${v ? 'bg-violet-500' : 'bg-[var(--border)]'}`}><span className={`block w-4 h-4 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${v ? 'translate-x-4' : ''}`}/></button>;
+function Tog({ on, set }: { on: boolean; set: (v: boolean) => void }) {
+  return <button onClick={() => set(!on)} className={`shrink-0 w-9 h-5 rounded-full transition-colors ${on ? 'bg-violet-500' : 'bg-[var(--border)]'}`}><span className={`block w-4 h-4 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${on ? 'translate-x-4' : ''}`}/></button>;
 }
 
-function Sel({ options }: { options: string[] }) {
-  return <select className="px-2 py-1.5 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]">{options.map(o => <option key={o}>{o}</option>)}</select>;
+function Sel({ value, options, onChange }: { value: string; options: [string, string][]; onChange: (v: string) => void }) {
+  return <select value={value} onChange={e => onChange(e.target.value)} className="px-2 py-1.5 text-xs border border-[var(--border)] rounded-lg bg-[var(--background)]">{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
 }
 
-function NumInput({ defaultValue, min, max, step }: { defaultValue: number; min?: number; max?: number; step?: number }) {
-  return <input type="number" defaultValue={defaultValue} min={min} max={max} step={step} className="w-20 px-2 py-1 text-xs text-center border border-[var(--border)] rounded-lg bg-[var(--background)]" />;
+function Num({ value, set }: { value: number; set: (v: number) => void }) {
+  return <input type="number" value={value} onChange={e => set(parseInt(e.target.value) || 0)} className="w-20 px-2 py-1 text-xs text-center border border-[var(--border)] rounded-lg bg-[var(--background)]" />;
+}
+
+function CapRow({ label, desc, on, auto, onOn, onAuto, risk }: { label: string; desc: string; on: boolean; auto: boolean; onOn: () => void; onAuto: () => void; risk?: boolean }) {
+  return (
+    <div className="flex items-center justify-between py-1">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-1.5"><p className="text-[11px] font-medium">{label}</p>{risk && <span className="text-[7px] px-1 bg-red-500/10 text-red-400 rounded">Risk</span>}</div>
+        <p className="text-[9px] text-[var(--muted-foreground)]">{desc}</p>
+      </div>
+      <div className="flex gap-3 shrink-0">
+        <button onClick={onOn} className={`w-7 h-3.5 rounded-full transition-colors ${on ? 'bg-violet-500' : 'bg-[var(--border)]'}`}><span className={`block w-3 h-3 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${on ? 'translate-x-3.5' : ''}`}/></button>
+        <button onClick={onAuto} className={`w-7 h-3.5 rounded-full transition-colors ${auto ? 'bg-purple-500' : 'bg-[var(--border)]'}`}><span className={`block w-3 h-3 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${auto ? 'translate-x-3.5' : ''}`}/></button>
+      </div>
+    </div>
+  );
 }

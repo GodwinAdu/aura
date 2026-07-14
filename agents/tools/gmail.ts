@@ -152,11 +152,25 @@ export default defineTool({
 
 async function loadGoogleTokens(): Promise<any | null> {
   try {
+    // Try database first (production), then file (dev)
     const fs = await import('fs');
     const path = await import('path');
+
+    // Check file first (fastest for dev)
     const tokenPath = path.join(process.cwd(), 'kernova-data', 'google-tokens.json');
     if (fs.existsSync(tokenPath)) {
       return JSON.parse(fs.readFileSync(tokenPath, 'utf-8'));
+    }
+
+    // Try database via the storage utility pattern
+    const dbUrl = process.env.DATABASE_URL;
+    if (dbUrl) {
+      const pg = await (Function('m', 'return import(m)')('pg')) as any;
+      const Pool = pg.default?.Pool || pg.Pool;
+      const pool = new Pool({ connectionString: dbUrl });
+      const { rows } = await pool.query("SELECT value FROM app_storage WHERE key = 'google-tokens'");
+      await pool.end();
+      if (rows[0]?.value) return rows[0].value;
     }
   } catch {}
   return null;

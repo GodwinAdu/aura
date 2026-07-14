@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { writeFileSync, mkdirSync, existsSync } from 'fs';
-import { join } from 'path';
+import { storageSet } from '@/lib/storage';
 
 /**
- * GET /api/auth/google/callback — Handle OAuth callback, store tokens.
- * Tokens stored in kernova-data/google-tokens.json (local) or database (production).
+ * Google OAuth callback — stores tokens to database (production) or file (dev).
  */
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -38,9 +36,8 @@ export async function GET(req: NextRequest) {
     });
 
     if (!tokenRes.ok) {
-      const err = await tokenRes.text();
-      console.error('Token exchange failed:', err);
-      return NextResponse.redirect(new URL('/settings?error=token_exchange_failed', req.url));
+      console.error('Token exchange failed:', await tokenRes.text());
+      return NextResponse.redirect(new URL('/settings?error=token_failed', req.url));
     }
 
     const tokens = await tokenRes.json();
@@ -51,11 +48,8 @@ export async function GET(req: NextRequest) {
     });
     const userInfo = userRes.ok ? await userRes.json() : {};
 
-    // Store tokens locally (in production, store in database)
-    const dataDir = join(process.cwd(), 'kernova-data');
-    if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
-
-    const tokenData = {
+    // Store tokens — auto-detects PostgreSQL vs file
+    await storageSet('google-tokens', {
       access_token: tokens.access_token,
       refresh_token: tokens.refresh_token,
       token_type: tokens.token_type,
@@ -65,12 +59,9 @@ export async function GET(req: NextRequest) {
       name: userInfo.name,
       picture: userInfo.picture,
       connected_at: new Date().toISOString(),
-    };
-
-    writeFileSync(join(dataDir, 'google-tokens.json'), JSON.stringify(tokenData, null, 2));
+    });
 
     console.log(`✓ Google connected: ${userInfo.email}`);
-
     return NextResponse.redirect(new URL('/settings?success=google_connected', req.url));
   } catch (err: any) {
     console.error('Google OAuth error:', err.message);

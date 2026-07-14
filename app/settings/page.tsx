@@ -111,10 +111,10 @@ function IntegrationsTab({ s, u, google }: { s: Record<string, any>; u: (k: stri
             <CapRow label="Read inbox" desc="View emails" on={s.google_readInbox} auto={s.google_autoReadInbox} onOn={()=>u('google_readInbox',!s.google_readInbox)} onAuto={()=>u('google_autoReadInbox',!s.google_autoReadInbox)} />
             <CapRow label="Send emails" desc="Send on your behalf" on={s.google_sendEmail} auto={s.google_autoSendEmail} onOn={()=>u('google_sendEmail',!s.google_sendEmail)} onAuto={()=>u('google_autoSendEmail',!s.google_autoSendEmail)} risk />
             <CapRow label="Archive emails" desc="Organize inbox" on={s.google_archiveEmail} auto={s.google_autoArchive} onOn={()=>u('google_archiveEmail',!s.google_archiveEmail)} onAuto={()=>u('google_autoArchive',!s.google_autoArchive)} />
-            <CapRow label="Delete emails" desc="Permanently remove" on={s.google_deleteEmail} auto={false} onOn={()=>u('google_deleteEmail',!s.google_deleteEmail)} onAuto={()=>{}} risk />
-            <CapRow label="Read calendar" desc="View schedule" on={s.google_readCalendar} auto={false} onOn={()=>u('google_readCalendar',!s.google_readCalendar)} onAuto={()=>{}} />
+            <CapRow label="Delete emails" desc="Permanently remove" on={s.google_deleteEmail} auto={false} onOn={()=>u('google_deleteEmail',!s.google_deleteEmail)} onAuto={null} risk />
+            <CapRow label="Read calendar" desc="View schedule" on={s.google_readCalendar} auto={false} onOn={()=>u('google_readCalendar',!s.google_readCalendar)} onAuto={null} />
             <CapRow label="Create events" desc="Add to calendar" on={s.google_createEvent} auto={s.google_autoCreateEvent} onOn={()=>u('google_createEvent',!s.google_createEvent)} onAuto={()=>u('google_autoCreateEvent',!s.google_autoCreateEvent)} />
-            <CapRow label="Delete events" desc="Remove events" on={s.google_deleteEvent} auto={false} onOn={()=>u('google_deleteEvent',!s.google_deleteEvent)} onAuto={()=>{}} risk />
+            <CapRow label="Delete events" desc="Remove events" on={s.google_deleteEvent} auto={false} onOn={()=>u('google_deleteEvent',!s.google_deleteEvent)} onAuto={null} risk />
           </div>
         )}
       </div>
@@ -229,7 +229,7 @@ function Num({ value, set }: { value: number; set: (v: number) => void }) {
   return <input type="number" value={value} onChange={e => set(parseInt(e.target.value) || 0)} className="w-20 px-2 py-1 text-xs text-center border border-[var(--border)] rounded-lg bg-[var(--background)]" />;
 }
 
-function CapRow({ label, desc, on, auto, onOn, onAuto, risk }: { label: string; desc: string; on: boolean; auto: boolean; onOn: () => void; onAuto: () => void; risk?: boolean }) {
+function CapRow({ label, desc, on, auto, onOn, onAuto, risk }: { label: string; desc: string; on: boolean; auto: boolean; onOn: () => void; onAuto: (() => void) | null; risk?: boolean }) {
   return (
     <div className="flex items-center justify-between py-1">
       <div className="flex-1 min-w-0">
@@ -238,7 +238,11 @@ function CapRow({ label, desc, on, auto, onOn, onAuto, risk }: { label: string; 
       </div>
       <div className="flex gap-3 shrink-0">
         <button onClick={onOn} className={`w-7 h-3.5 rounded-full transition-colors ${on ? 'bg-violet-500' : 'bg-[var(--border)]'}`}><span className={`block w-3 h-3 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${on ? 'translate-x-3.5' : ''}`}/></button>
-        <button onClick={onAuto} className={`w-7 h-3.5 rounded-full transition-colors ${auto ? 'bg-purple-500' : 'bg-[var(--border)]'}`}><span className={`block w-3 h-3 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${auto ? 'translate-x-3.5' : ''}`}/></button>
+        {onAuto ? (
+          <button onClick={onAuto} className={`w-7 h-3.5 rounded-full transition-colors ${auto ? 'bg-purple-500' : 'bg-[var(--border)]'}`}><span className={`block w-3 h-3 rounded-full bg-white shadow-sm transition-transform ml-0.5 ${auto ? 'translate-x-3.5' : ''}`}/></button>
+        ) : (
+          <div className="w-7 h-3.5 rounded-full bg-[var(--border)]/30 opacity-30 cursor-not-allowed" />
+        )}
       </div>
     </div>
   );

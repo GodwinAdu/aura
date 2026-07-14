@@ -1,13 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
-import { join } from 'path';
-
-/**
- * Settings API — saves to kernova-data/settings.json
- * Simple, reliable, persists across restarts.
- */
-
-const SETTINGS_PATH = join(process.cwd(), 'kernova-data', 'settings.json');
+import { storageGet, storageSet } from '@/lib/storage';
 
 const DEFAULT_SETTINGS = {
   responseStyle: 'casual',
@@ -47,30 +39,15 @@ const DEFAULT_SETTINGS = {
   pauseOnLimit: true,
 };
 
-function loadSettings(): Record<string, unknown> {
-  try {
-    if (existsSync(SETTINGS_PATH)) {
-      const data = readFileSync(SETTINGS_PATH, 'utf-8');
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(data) };
-    }
-  } catch {}
-  return DEFAULT_SETTINGS;
-}
-
-function saveSettings(settings: Record<string, unknown>): void {
-  const dir = join(process.cwd(), 'kernova-data');
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2));
-}
-
 export async function GET() {
-  return NextResponse.json(loadSettings());
+  const saved = await storageGet<Record<string, unknown>>('settings');
+  return NextResponse.json({ ...DEFAULT_SETTINGS, ...(saved || {}) });
 }
 
 export async function PUT(req: NextRequest) {
   const updates = await req.json();
-  const current = loadSettings();
+  const current = await storageGet<Record<string, unknown>>('settings') || DEFAULT_SETTINGS;
   const merged = { ...current, ...updates };
-  saveSettings(merged);
-  return NextResponse.json({ saved: true, settings: merged });
+  await storageSet('settings', merged);
+  return NextResponse.json({ saved: true });
 }

@@ -180,9 +180,20 @@ async function loadGoogleTokens(): Promise<any | null> {
   try {
     const fs = await import('fs');
     const path = await import('path');
+
     const tokenPath = path.join(process.cwd(), 'kernova-data', 'google-tokens.json');
     if (fs.existsSync(tokenPath)) {
       return JSON.parse(fs.readFileSync(tokenPath, 'utf-8'));
+    }
+
+    const dbUrl = process.env.DATABASE_URL;
+    if (dbUrl) {
+      const pg = await (Function('m', 'return import(m)')('pg')) as any;
+      const Pool = pg.default?.Pool || pg.Pool;
+      const pool = new Pool({ connectionString: dbUrl });
+      const { rows } = await pool.query("SELECT value FROM app_storage WHERE key = 'google-tokens'");
+      await pool.end();
+      if (rows[0]?.value) return rows[0].value;
     }
   } catch {}
   return null;

@@ -23,6 +23,7 @@ ONBOARDING QUESTIONS (ask these naturally, one at a time, based on flow):
 - What's your name?
 - What do you do for work? (job/role/company)
 - Where are you based? (city/country/timezone)
+- What's your email? (so I can send you reports and reminders)
 - What are your top goals right now? (1-3 goals)
 - What does a typical day look like for you?
 - What are you working on currently?
@@ -64,6 +65,7 @@ ALWAYS LEARNING
 ═══════════════════════════════════════════════════
 
 Even outside onboarding, ALWAYS save new facts when the user reveals:
+- Contact info (email address, phone number — critical for reaching them)
 - Personal info (family, relationships, pets)
 - Preferences ("I prefer mornings", "I don't like spicy food")
 - Goals or plans ("I want to learn Spanish", "planning a trip to Japan")
@@ -98,7 +100,7 @@ You can:
 
 Use these tools proactively when the conversation calls for it.`,
 
-  tools: ['web-search', 'save-note', 'search-notes', 'set-reminder', 'manage-calendar', 'track-habit', 'log-expense', 'manage-goals', 'draft-message', 'manage-documents', 'manage-contacts', 'life-automation', 'mood-journal', 'weather', 'news', 'time-zone', 'calculate'],
+  tools: ['web-search', 'save-note', 'search-notes', 'set-reminder', 'manage-calendar', 'track-habit', 'log-expense', 'manage-goals', 'draft-message', 'manage-documents', 'manage-contacts', 'life-automation', 'mood-journal', 'weather', 'news', 'time-zone', 'calculate', 'send-email'],
 
   memory: {
     type: 'persistent',

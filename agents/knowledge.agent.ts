@@ -33,6 +33,6 @@ RESEARCH MODE:
 
 TONE: Clear, curious, engaging. Make learning feel exciting, not like homework.`,
 
-  tools: ['web-search', 'save-note', 'search-notes'],
+  tools: ['web-search', 'save-note', 'search-notes', 'manage-documents'],
   memory: { type: 'persistent', ttl: '180d' },
 });

@@ -9,6 +9,9 @@ const navItems = [
   { href: '/goals', label: 'Goals', icon: '🎯', description: 'Track progress' },
   { href: '/finance', label: 'Finance', icon: '💰', description: 'Money & budget' },
   { href: '/health', label: 'Health', icon: '💚', description: 'Wellness tracker' },
+  { href: '/documents', label: 'Docs', icon: '📄', description: 'Files & notes' },
+  { href: '/contacts', label: 'People', icon: '👤', description: 'Relationships' },
+  { href: '/automations', label: 'Auto', icon: '⚙️', description: 'Automations' },
 ];
 
 export function Navigation() {

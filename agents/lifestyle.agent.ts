@@ -38,6 +38,6 @@ SHOPPING & DECISIONS:
 
 TONE: Practical, helpful, like a well-organized friend who always knows the best option.`,
 
-  tools: ['web-search', 'save-note', 'search-notes', 'set-reminder'],
+  tools: ['web-search', 'save-note', 'search-notes', 'set-reminder', 'life-automation'],
   memory: { type: 'persistent', ttl: '90d' },
 });

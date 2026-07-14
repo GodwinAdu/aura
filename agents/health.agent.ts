@@ -38,6 +38,6 @@ WELLNESS CHECK-INS:
 
 TONE: Supportive, encouraging, never shaming. Like a caring friend who wants you to thrive.`,
 
-  tools: ['save-note', 'search-notes', 'set-reminder', 'track-habit'],
+  tools: ['save-note', 'search-notes', 'set-reminder', 'track-habit', 'mood-journal'],
   memory: { type: 'persistent', ttl: '365d' },
 });

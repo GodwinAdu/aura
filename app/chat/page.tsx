@@ -22,6 +22,7 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [streamingContent, setStreamingContent] = useState('');
   const [loaded, setLoaded] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -94,7 +95,7 @@ export default function ChatPage() {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, streamingContent]);
 
   const sendMessage = useCallback(async () => {
     if (!input.trim() || isLoading) return;
@@ -102,24 +103,73 @@ export default function ChatPage() {
     setMessages(prev => [...prev, userMsg]);
     setInput('');
     setIsLoading(true);
+    setStreamingContent('');
 
     try {
-      const res = await fetch('/api/agents/assistant', {
+      // Try streaming first
+      const res = await fetch('/api/agents/assistant/stream', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
         body: JSON.stringify({ input: userMsg.content, threadId: currentThread }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: data.content || '' }]);
+
+      if (res.ok && res.headers.get('content-type')?.includes('text/event-stream')) {
+        // Stream SSE
+        const reader = res.body?.getReader();
+        const decoder = new TextDecoder();
+        let fullContent = '';
+
+        if (reader) {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const chunk = decoder.decode(value, { stream: true });
+            for (const line of chunk.split('\n')) {
+              if (line.startsWith('data: ')) {
+                const data = line.slice(6);
+                if (data === '[DONE]') continue;
+                try {
+                  const parsed = JSON.parse(data);
+                  const token = parsed.choices?.[0]?.delta?.content || '';
+                  if (token) {
+                    fullContent += token;
+                    setStreamingContent(fullContent);
+                  }
+                } catch {}
+              }
+            }
+          }
+        }
+
+        if (fullContent) {
+          setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: fullContent }]);
+        }
+        setStreamingContent('');
         refetchThreads();
       } else {
-        setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: 'Something went wrong.' }]);
+        // Fallback to regular response
+        const data = res.ok ? await res.json() : null;
+        if (data?.content) {
+          setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: data.content }]);
+        } else {
+          // Try non-streaming endpoint
+          const fallback = await fetch('/api/agents/assistant', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ input: userMsg.content, threadId: currentThread }),
+          });
+          if (fallback.ok) {
+            const fb = await fallback.json();
+            setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: fb.content || '' }]);
+          }
+        }
+        refetchThreads();
       }
     } catch {
-      setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: 'Cannot reach server.' }]);
+      setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: 'Cannot reach server. Run `kernova dev`.' }]);
     } finally {
       setIsLoading(false);
+      setStreamingContent('');
       inputRef.current?.focus();
     }
   }, [input, isLoading, currentThread, refetchThreads]);
@@ -260,7 +310,20 @@ export default function ChatPage() {
               </div>
             ))}
 
-            {isLoading && (
+            {isLoading && streamingContent && (
+              <div className="flex gap-3">
+                <div className="h-6 w-6 shrink-0 rounded-md bg-gradient-to-br from-violet-600 to-purple-600 flex items-center justify-center mt-1">
+                  <svg width="9" height="9" viewBox="0 0 16 16" fill="none"><path d="M8 1L14.9282 5V11L8 15L1.07179 11V5L8 1Z" fill="white"/></svg>
+                </div>
+                <div className="flex-1">
+                  <div className="rounded-xl bg-[var(--muted)] px-3.5 py-2.5 text-[13px] leading-relaxed">
+                    <p className="whitespace-pre-wrap break-words">{streamingContent}<span className="inline-block w-0.5 h-4 bg-violet-500 ml-0.5 animate-pulse rounded" /></p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {isLoading && !streamingContent && (
               <div className="flex gap-3">
                 <div className="h-6 w-6 shrink-0 rounded-md bg-gradient-to-br from-violet-600 to-purple-600 flex items-center justify-center mt-1">
                   <svg width="9" height="9" viewBox="0 0 16 16" fill="none"><path d="M8 1L14.9282 5V11L8 15L1.07179 11V5L8 1Z" fill="white"/></svg>

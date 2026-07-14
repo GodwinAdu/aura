@@ -36,6 +36,24 @@ export default function ChatPage() {
     refetchInterval: 30000,
   });
 
+  // Poll for notifications (from autonomous triggers)
+  const { data: notifData, refetch: refetchNotifs } = useQuery({
+    queryKey: ['notifications'],
+    queryFn: async () => {
+      const res = await fetch('/api/notifications');
+      return res.ok ? res.json() : { notifications: [], unreadCount: 0 };
+    },
+    refetchInterval: 15000, // Check every 15 seconds
+  });
+
+  const notifications = notifData?.notifications || [];
+  const unreadCount = notifData?.unreadCount || 0;
+
+  const dismissNotifications = async () => {
+    await fetch('/api/notifications', { method: 'DELETE' });
+    refetchNotifs();
+  };
+
   // Load messages for current thread
   useEffect(() => {
     setLoaded(false);
@@ -187,6 +205,25 @@ export default function ChatPage() {
         {/* Messages */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl px-4 py-8 space-y-6">
+            {/* Notification Banner */}
+            {notifications.length > 0 && (
+              <div className="border border-violet-500/30 rounded-xl p-4 bg-violet-500/5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold text-violet-400">🔔 {unreadCount} notification{unreadCount > 1 ? 's' : ''} from Aura</p>
+                  <button onClick={dismissNotifications} className="text-[10px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Dismiss all</button>
+                </div>
+                {notifications.slice(0, 3).map((n: any) => (
+                  <div key={n.id} className="flex items-start gap-2 p-2 rounded-lg bg-[var(--background)]/50">
+                    <span className="text-sm">{n.priority === 'urgent' ? '🚨' : n.priority === 'high' ? '⚠️' : '📋'}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium">{n.title}</p>
+                      <p className="text-[10px] text-[var(--muted-foreground)] truncate">{n.body}</p>
+                    </div>
+                    <span className="text-[9px] text-[var(--muted-foreground)] shrink-0">{timeAgo(n.createdAt)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {loaded && messages.length === 0 && (
               <div className="flex flex-col items-center justify-center min-h-[50vh] text-center">
                 <div className="h-14 w-14 rounded-2xl bg-gradient-to-br from-violet-600 to-purple-600 flex items-center justify-center mb-5 shadow-lg shadow-violet-500/20">
@@ -248,4 +285,14 @@ export default function ChatPage() {
       </main>
     </div>
   );
+}
+
+function timeAgo(date: string): string {
+  const diff = Date.now() - new Date(date).getTime();
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return 'now';
+  if (min < 60) return `${min}m`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h`;
+  return `${Math.floor(hr / 24)}d`;
 }

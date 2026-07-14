@@ -7,8 +7,10 @@ export default defineConfig({
     model: 'gpt-4o',
   },
   memory: {
-    provider: 'local',
+    provider: process.env.DATABASE_URL ? 'postgres' : 'sqlite',
+    url: process.env.DATABASE_URL,
     embeddingModel: 'text-embedding-3-small',
+    vectorSearch: true,
   },
   gateway: {
     openaiCompat: true,

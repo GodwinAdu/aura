@@ -69,7 +69,7 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="flex h-[100dvh] bg-[var(--background)] text-[var(--foreground)]">
+    <div className="flex h-[100dvh] bg-[var(--background)] text-[var(--foreground)] pb-14 md:pb-0">
       {/* Sidebar */}
       <aside className="hidden md:flex w-64 flex-col border-r border-[var(--border)]">
         {/* Logo */}
@@ -125,7 +125,10 @@ export default function ChatPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Link href="/settings" className="md:hidden text-[var(--muted-foreground)] hover:text-[var(--foreground)] p-2">⚙️</Link>
+            <button onClick={clearChat} className="md:hidden flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border)] text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)]/50 transition-colors">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 3V13M3 8H13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+              New
+            </button>
           </div>
         </header>
 

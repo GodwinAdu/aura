@@ -15,7 +15,7 @@ export default function SettingsPage() {
   ];
 
   return (
-    <div className="flex h-[100dvh] bg-[var(--background)] text-[var(--foreground)]">
+    <div className="flex h-[100dvh] bg-[var(--background)] text-[var(--foreground)] pb-14 md:pb-0">
       {/* Back to chat */}
       <div className="flex flex-col h-full w-full max-w-3xl mx-auto">
         {/* Header */}

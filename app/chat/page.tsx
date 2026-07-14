@@ -95,7 +95,8 @@ export default function ChatPage() {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages, streamingContent]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages.length, streamingContent]);
 
   const sendMessage = useCallback(async () => {
     if (!input.trim() || isLoading) return;

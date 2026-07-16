@@ -49,6 +49,30 @@ export default defineTeam({
       description: 'Shopping, recipes, travel, home, recommendations, daily life logistics',
       specialization: ['shopping', 'recipe', 'travel', 'cooking', 'restaurant', 'gift', 'home', 'buy', 'recommend'],
     },
+    {
+      agent: 'spiritual',
+      role: 'member',
+      description: 'Bible reading, devotionals, ministry tracking, meeting prep, spiritual goals',
+      specialization: ['bible', 'scripture', 'prayer', 'ministry', 'spiritual', 'faith', 'church', 'worship', 'devotional', 'meeting prep'],
+    },
+    {
+      agent: 'developer',
+      role: 'member',
+      description: 'Code help, architecture, debugging, PR reviews, project management, tech decisions',
+      specialization: ['code', 'programming', 'debug', 'architecture', 'deploy', 'git', 'api', 'database', 'testing', 'refactor', 'review'],
+    },
+    {
+      agent: 'creative',
+      role: 'member',
+      description: 'Writing, content creation, brainstorming, design ideas, marketing copy',
+      specialization: ['write', 'content', 'blog', 'creative', 'brainstorm', 'design', 'marketing', 'copy', 'story', 'presentation'],
+    },
+    {
+      agent: 'career',
+      role: 'member',
+      description: 'Career growth, skills, interviews, salary, networking, professional development',
+      specialization: ['career', 'job', 'interview', 'salary', 'skill', 'resume', 'linkedin', 'networking', 'promotion', 'professional'],
+    },
   ],
 
   maxDelegationDepth: 3,

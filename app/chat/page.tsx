@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
+import { PushPrompt } from '../push-prompt';
 
 interface Message {
   id: string;
@@ -346,6 +347,8 @@ export default function ChatPage() {
             </button>
           </div>
         </div>
+
+        <PushPrompt />
       </main>
     </div>
   );

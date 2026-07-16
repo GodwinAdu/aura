@@ -22,18 +22,21 @@ async function getPool() {
   if (!DATABASE_URL) return null;
 
   try {
-    const pg = await (Function('m', 'return import(m)')('pg')) as any;
+    // Import pg — Next.js server components can use require via createRequire
+    const { createRequire } = await import('module');
+    const require = createRequire(join(process.cwd(), 'package.json'));
+    const pg = require('pg');
     const Pool = pg.default?.Pool || pg.Pool;
     pool = new Pool({ connectionString: DATABASE_URL });
 
-    // Create table if not exists
+    // Create table if not exists (single statement for Neon compatibility)
     if (!dbInitialized) {
       await pool.query(`
         CREATE TABLE IF NOT EXISTS app_storage (
           key TEXT PRIMARY KEY,
           value JSONB NOT NULL,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
+        )
       `);
       dbInitialized = true;
     }

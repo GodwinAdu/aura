@@ -48,9 +48,24 @@ export default defineTool({
       } catch { /* Best effort */ }
     }
 
+    // Also send push notification
+    try {
+      const appUrl = 'http://localhost:3000';
+      await fetch(`${appUrl}/api/push`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'send',
+          title: (message as string).slice(0, 60),
+          message,
+          icon: priority === 'urgent' ? '🚨' : priority === 'high' ? '⚠️' : '🔔',
+        }),
+      });
+    } catch { /* Best effort */ }
+
     return {
       notified: true,
-      deliveredTo: 'chat',
+      deliveredTo: 'chat+push',
       priority: priority || 'medium',
     };
   },

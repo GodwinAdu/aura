@@ -6,7 +6,7 @@ export default defineTool({
   parameters: {
     query: {
       type: 'string',
-      description: 'What to search for (e.g., "user name", "fitness goals", "work schedule")',
+      description: 'What to search for (e.g., "user name", "fitness goals", "work schedule", "processed-emails")',
       required: true,
     },
     category: {
@@ -18,13 +18,47 @@ export default defineTool({
   execute: async ({ query, category }, ctx) => {
     ctx.log(`🔍 Searching: "${query}" ${category ? `in [${category}]` : ''}`);
 
-    // The framework's memory engine handles actual persistence and retrieval
-    // This tool triggers the recall mechanism
+    // Query the backend memory search endpoint
+    try {
+      const backendUrl = process.env.KERNOVA_URL || 'http://localhost:4555';
+      const params = new URLSearchParams({ q: query as string, limit: '20' });
+      const res = await fetch(`${backendUrl}/memory/search?${params}`);
+
+      if (res.ok) {
+        const data = await res.json() as any;
+        const entries = data.entries || [];
+
+        if (entries.length === 0) {
+          return {
+            query,
+            found: false,
+            results: [],
+            message: `No notes found matching "${query}"`,
+          };
+        }
+
+        return {
+          query,
+          found: true,
+          count: entries.length,
+          results: entries.map((e: any) => ({
+            content: e.content,
+            tags: e.tags || [],
+            date: e.createdAt,
+          })),
+          message: `Found ${entries.length} matching note(s)`,
+        };
+      }
+    } catch (err: any) {
+      ctx.log(`⚠️ Memory search failed: ${err.message}`);
+    }
+
+    // Fallback: return empty
     return {
       query,
-      category: category || 'all',
-      message: 'Searching memory...',
-      note: 'Results returned via the framework memory engine (ctx.recall internally)',
+      found: false,
+      results: [],
+      message: 'Memory search unavailable — no matching notes found.',
     };
   },
 });

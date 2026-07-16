@@ -9,31 +9,53 @@ const DEFAULT_SETTINGS = {
   maxDailyActions: 50,
   model: 'gpt-4o',
   temperature: 0.7,
+  // Gmail permissions
   google_readInbox: true,
   google_sendEmail: true,
   google_archiveEmail: false,
   google_deleteEmail: false,
-  google_readCalendar: true,
-  google_createEvent: true,
-  google_deleteEvent: false,
   google_autoReadInbox: false,
   google_autoSendEmail: false,
   google_autoArchive: false,
+  google_autoDeleteEmail: false,
+  // Calendar permissions
+  google_readCalendar: true,
+  google_createEvent: true,
+  google_deleteEvent: false,
   google_autoCreateEvent: false,
+  google_autoDeleteEvent: false,
+  // GitHub permissions
+  github_readRepos: true,
+  github_writeRepos: false,
+  github_manageIssues: false,
+  // Notion permissions
+  notion_read: true,
+  notion_write: false,
+  // Slack permissions
+  slack_read: true,
+  slack_write: false,
+  slack_sendMessage: false,
+  // WhatsApp permissions
+  whatsapp_read: true,
+  whatsapp_send: false,
+  // Schedule
   timezone: 'Africa/Accra',
   morningBriefing: '08:00',
   eveningCheckin: '21:00',
   quietModeEnabled: false,
   quietModeStart: '23:00',
   quietModeEnd: '07:00',
+  // Notifications
   notifyInApp: true,
   notifyEmail: false,
   notifyOnAction: true,
   notifyOnApproval: true,
   notifyOnError: true,
+  // Privacy
   storeConversations: true,
   storeMemories: true,
   dataRetentionDays: 0,
+  // Limits
   dailyActionLimit: 50,
   monthlyTokenBudget: 1000000,
   pauseOnLimit: true,

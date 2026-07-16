@@ -36,6 +36,6 @@ RELATIONSHIP CATEGORIES:
 
 TONE: Socially intelligent, tactful, empathetic. Help the user be their best communicator.`,
 
-  tools: ['save-note', 'search-notes', 'set-reminder', 'draft-message', 'manage-contacts'],
+  tools: ['save-note', 'search-notes', 'set-reminder', 'draft-message', 'manage-contacts', 'gmail', 'send-email'],
   memory: { type: 'persistent', ttl: '365d' },
 });

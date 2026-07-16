@@ -106,21 +106,113 @@ function IntegrationsTab({ s, u, google }: { s: Record<string, any>; u: (k: stri
         </div>
 
         {google?.connected && (
-          <div className="border-t border-[var(--border)] p-3 space-y-1.5">
-            <div className="flex items-center justify-between mb-2"><p className="text-[10px] font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">Permissions</p><div className="flex gap-5 text-[8px] text-[var(--muted-foreground)]"><span>On</span><span>Auto</span></div></div>
-            <CapRow label="Read inbox" desc="View emails" on={s.google_readInbox} auto={s.google_autoReadInbox} onOn={()=>u('google_readInbox',!s.google_readInbox)} onAuto={()=>u('google_autoReadInbox',!s.google_autoReadInbox)} />
-            <CapRow label="Send emails" desc="Send on your behalf" on={s.google_sendEmail} auto={s.google_autoSendEmail} onOn={()=>u('google_sendEmail',!s.google_sendEmail)} onAuto={()=>u('google_autoSendEmail',!s.google_autoSendEmail)} risk />
-            <CapRow label="Archive emails" desc="Organize inbox" on={s.google_archiveEmail} auto={s.google_autoArchive} onOn={()=>u('google_archiveEmail',!s.google_archiveEmail)} onAuto={()=>u('google_autoArchive',!s.google_autoArchive)} />
-            <CapRow label="Delete emails" desc="Permanently remove" on={s.google_deleteEmail} auto={false} onOn={()=>u('google_deleteEmail',!s.google_deleteEmail)} onAuto={null} risk />
-            <CapRow label="Read calendar" desc="View schedule" on={s.google_readCalendar} auto={false} onOn={()=>u('google_readCalendar',!s.google_readCalendar)} onAuto={null} />
-            <CapRow label="Create events" desc="Add to calendar" on={s.google_createEvent} auto={s.google_autoCreateEvent} onOn={()=>u('google_createEvent',!s.google_createEvent)} onAuto={()=>u('google_autoCreateEvent',!s.google_autoCreateEvent)} />
-            <CapRow label="Delete events" desc="Remove events" on={s.google_deleteEvent} auto={false} onOn={()=>u('google_deleteEvent',!s.google_deleteEvent)} onAuto={null} risk />
+          <div className="border-t border-[var(--border)] p-3 space-y-3">
+            {/* Gmail Permissions */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-[10px] font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">📧 Gmail</p>
+                <div className="flex gap-5 text-[8px] text-[var(--muted-foreground)]"><span>Allow</span><span>Auto</span></div>
+              </div>
+              <div className="space-y-1.5">
+                <CapRow label="Read inbox" desc="View and search emails" on={s.google_readInbox} auto={s.google_autoReadInbox} onOn={()=>u('google_readInbox',!s.google_readInbox)} onAuto={()=>u('google_autoReadInbox',!s.google_autoReadInbox)} />
+                <CapRow label="Send & reply emails" desc="Send new emails and replies" on={s.google_sendEmail} auto={s.google_autoSendEmail} onOn={()=>u('google_sendEmail',!s.google_sendEmail)} onAuto={()=>u('google_autoSendEmail',!s.google_autoSendEmail)} risk />
+                <CapRow label="Archive & organize" desc="Archive, star, label, mark read/unread" on={s.google_archiveEmail} auto={s.google_autoArchive} onOn={()=>u('google_archiveEmail',!s.google_archiveEmail)} onAuto={()=>u('google_autoArchive',!s.google_autoArchive)} />
+                <CapRow label="Delete emails" desc="Trash, permanently delete, mark as spam" on={s.google_deleteEmail} auto={s.google_autoDeleteEmail} onOn={()=>u('google_deleteEmail',!s.google_deleteEmail)} onAuto={()=>u('google_autoDeleteEmail',!s.google_autoDeleteEmail)} risk />
+              </div>
+            </div>
+
+            {/* Calendar Permissions */}
+            <div className="pt-2 border-t border-[var(--border)]/50">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-[10px] font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">📅 Calendar</p>
+                <div className="flex gap-5 text-[8px] text-[var(--muted-foreground)]"><span>Allow</span><span>Auto</span></div>
+              </div>
+              <div className="space-y-1.5">
+                <CapRow label="Read calendar" desc="View schedule and events" on={s.google_readCalendar} auto={false} onOn={()=>u('google_readCalendar',!s.google_readCalendar)} onAuto={null} />
+                <CapRow label="Create events" desc="Add new events to calendar" on={s.google_createEvent} auto={s.google_autoCreateEvent} onOn={()=>u('google_createEvent',!s.google_createEvent)} onAuto={()=>u('google_autoCreateEvent',!s.google_autoCreateEvent)} />
+                <CapRow label="Delete events" desc="Remove events from calendar" on={s.google_deleteEvent} auto={s.google_autoDeleteEvent} onOn={()=>u('google_deleteEvent',!s.google_deleteEvent)} onAuto={()=>u('google_autoDeleteEvent',!s.google_autoDeleteEvent)} risk />
+              </div>
+            </div>
           </div>
         )}
       </div>
 
+      {/* GitHub */}
+      <div className="border border-[var(--border)] rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between p-3">
+          <div className="flex items-center gap-3">
+            <span className="text-xl">🐙</span>
+            <div>
+              <p className="text-sm font-medium">GitHub</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">{s.github_readRepos !== undefined ? 'Configured' : 'Not connected'}</p>
+            </div>
+          </div>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-medium">Token</span>
+        </div>
+        <div className="border-t border-[var(--border)] p-3 space-y-1.5">
+          <CapRow label="Read repos" desc="View repositories and code" on={s.github_readRepos} auto={false} onOn={()=>u('github_readRepos',!s.github_readRepos)} onAuto={null} />
+          <CapRow label="Write repos" desc="Create issues, PRs, commits" on={s.github_writeRepos} auto={false} onOn={()=>u('github_writeRepos',!s.github_writeRepos)} onAuto={null} risk />
+          <CapRow label="Manage issues" desc="Create, close, label issues" on={s.github_manageIssues} auto={false} onOn={()=>u('github_manageIssues',!s.github_manageIssues)} onAuto={null} />
+        </div>
+      </div>
+
+      {/* Notion */}
+      <div className="border border-[var(--border)] rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between p-3">
+          <div className="flex items-center gap-3">
+            <span className="text-xl">📝</span>
+            <div>
+              <p className="text-sm font-medium">Notion</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">{s.notion_read !== undefined ? 'Configured' : 'Not connected'}</p>
+            </div>
+          </div>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-medium">Token</span>
+        </div>
+        <div className="border-t border-[var(--border)] p-3 space-y-1.5">
+          <CapRow label="Read pages & databases" desc="Search, view pages, query databases" on={s.notion_read} auto={false} onOn={()=>u('notion_read',!s.notion_read)} onAuto={null} />
+          <CapRow label="Write & create" desc="Create pages, update content, add blocks" on={s.notion_write} auto={false} onOn={()=>u('notion_write',!s.notion_write)} onAuto={null} risk />
+        </div>
+      </div>
+
+      {/* Slack */}
+      <div className="border border-[var(--border)] rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between p-3">
+          <div className="flex items-center gap-3">
+            <span className="text-xl">💬</span>
+            <div>
+              <p className="text-sm font-medium">Slack</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">{s.slack_read !== undefined ? 'Configured' : 'Not connected'}</p>
+            </div>
+          </div>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-medium">Token</span>
+        </div>
+        <div className="border-t border-[var(--border)] p-3 space-y-1.5">
+          <CapRow label="Read channels & messages" desc="View channels, messages, threads" on={s.slack_read} auto={false} onOn={()=>u('slack_read',!s.slack_read)} onAuto={null} />
+          <CapRow label="Write & react" desc="Set status, add reactions" on={s.slack_write} auto={false} onOn={()=>u('slack_write',!s.slack_write)} onAuto={null} />
+          <CapRow label="Send messages" desc="Post to channels and DMs" on={s.slack_sendMessage} auto={false} onOn={()=>u('slack_sendMessage',!s.slack_sendMessage)} onAuto={null} risk />
+        </div>
+      </div>
+
+      {/* WhatsApp */}
+      <div className="border border-[var(--border)] rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between p-3">
+          <div className="flex items-center gap-3">
+            <span className="text-xl">📱</span>
+            <div>
+              <p className="text-sm font-medium">WhatsApp</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">{s.whatsapp_read !== undefined ? 'Configured' : 'Not connected'}</p>
+            </div>
+          </div>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-medium">Token</span>
+        </div>
+        <div className="border-t border-[var(--border)] p-3 space-y-1.5">
+          <CapRow label="Read messages" desc="View incoming messages and contacts" on={s.whatsapp_read} auto={false} onOn={()=>u('whatsapp_read',!s.whatsapp_read)} onAuto={null} />
+          <CapRow label="Send messages" desc="Send texts, media, and templates" on={s.whatsapp_send} auto={false} onOn={()=>u('whatsapp_send',!s.whatsapp_send)} onAuto={null} risk />
+        </div>
+      </div>
+
       {/* Coming soon */}
-      {['Notion 📝', 'Slack 💬', 'GitHub 🐙', 'WhatsApp 📱'].map(n => (
+      {['Telegram 📱', 'Linear 📐', 'Discord 🎮'].map(n => (
         <div key={n} className="flex items-center justify-between p-3 border border-[var(--border)] rounded-lg opacity-60">
           <p className="text-sm">{n}</p><span className="text-[9px] px-2 py-0.5 rounded-full bg-[var(--muted)] text-[var(--muted-foreground)]">Soon</span>
         </div>

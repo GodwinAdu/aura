@@ -31,6 +31,6 @@ WHEN MANAGING TASKS:
 
 TONE: Structured, encouraging, action-oriented. Use checkboxes and clear formatting.`,
 
-  tools: ['save-note', 'search-notes', 'set-reminder', 'manage-calendar', 'track-habit', 'manage-goals'],
+  tools: ['save-note', 'search-notes', 'set-reminder', 'manage-calendar', 'track-habit', 'manage-goals', 'google-calendar'],
   memory: { type: 'persistent', ttl: '90d' },
 });

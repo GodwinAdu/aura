@@ -1,4 +1,9 @@
 import { defineTool } from '@kernova/framework';
+import { checkPermission } from '../../lib/permissions';
+import { getValidGoogleToken, loadGoogleTokens } from '../../lib/google';
+import { getSettings, localParts } from '../../lib/settings';
+import { zonedTime } from '../../lib/reminders';
+import { localDayStart, toInstant } from '../../lib/time';
 
 export default defineTool({
   name: 'google-calendar',
@@ -80,33 +85,9 @@ export default defineTool({
 
     const calendarId = (calId as string) || 'primary';
 
-    // ─── Permission Check ─────────────────────────────────────────────
-    try {
-      const settingsRes = await fetch('http://localhost:3000/api/settings', { signal: AbortSignal.timeout(2000) });
-      if (settingsRes.ok) {
-        const settings = await settingsRes.json() as any;
-        if (!settings.autonomousMode) {
-          return { error: 'Autonomous mode is disabled. Enable it in Settings.', blocked: true };
-        }
-        const readActions = ['today', 'upcoming', 'search', 'free', 'get', 'listCalendars'];
-        const createActions = ['create'];
-        const modifyActions = ['update', 'move'];
-        const deleteActions = ['delete'];
-
-        if (readActions.includes(action as string) && settings.google_readCalendar === false) {
-          return { error: 'Reading calendar is disabled in settings.', blocked: true };
-        }
-        if (createActions.includes(action as string) && settings.google_createEvent === false) {
-          return { error: 'Creating events is disabled in settings.', blocked: true };
-        }
-        if (modifyActions.includes(action as string) && settings.google_createEvent === false) {
-          return { error: 'Modifying events is disabled in settings.', blocked: true };
-        }
-        if (deleteActions.includes(action as string) && settings.google_deleteEvent === false) {
-          return { error: 'Deleting events is disabled in settings. Enable "Delete events" in Settings → Integrations.', blocked: true };
-        }
-      }
-    } catch { /* Settings unavailable — allow by default */ }
+    // ─── Permission Check (settings, enforced in code; fails closed) ───
+    const permission = await checkPermission('calendar', String(action), ctx);
+    if (!permission.allowed) return permission;
 
     // ─── Load Tokens ──────────────────────────────────────────────────
     const tokens = await loadGoogleTokens();
@@ -114,13 +95,17 @@ export default defineTool({
       return { error: 'Google not connected. Ask user to connect in Settings → Integrations.', action_needed: 'connect_google' };
     }
 
-    const accessToken = await getValidToken(tokens);
+    const accessToken = await getValidGoogleToken(tokens);
     if (!accessToken) {
       return { error: 'Google token expired. User needs to reconnect.' };
     }
 
     const headers = { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' };
     const baseUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}`;
+
+    // Times without an offset, and words like "tomorrow 2pm", are the user's local time
+    const zone = String((await getSettings()).timezone || 'UTC');
+    const when = (value: unknown) => (value ? toInstant(String(value), zone) : null);
 
     // ─── Actions ──────────────────────────────────────────────────────
 
@@ -130,11 +115,12 @@ export default defineTool({
       case 'today':
       case 'upcoming': {
         const now = new Date();
-        const timeMin = action === 'today'
-          ? new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
-          : now.toISOString();
         const daysAhead = action === 'today' ? 1 : ((days as number) || 7);
-        const timeMax = new Date(now.getTime() + daysAhead * 86400000).toISOString();
+        // "today" is the user's whole local day; "upcoming" runs from now
+        const timeMin = action === 'today' ? localDayStart(zone, now).toISOString() : now.toISOString();
+        const timeMax = action === 'today'
+          ? localDayStart(zone, now, 1).toISOString()
+          : new Date(now.getTime() + daysAhead * 86400000).toISOString();
 
         const res = await fetch(
           `${baseUrl}/events?timeMin=${timeMin}&timeMax=${timeMax}&singleEvents=true&orderBy=startTime&maxResults=20`,
@@ -210,19 +196,19 @@ export default defineTool({
           .filter((e: any) => e.start?.dateTime && e.end?.dateTime)
           .map((e: any) => ({ start: e.start.dateTime, end: e.end.dateTime, title: e.summary }));
 
-        // Calculate free slots (work hours 9-17)
+        // Calculate free slots (work hours 9-17 in the user's time zone)
         const freeSlots: Array<{ start: string; end: string; duration: string }> = [];
         const workStart = 9;
         const workEnd = 17;
 
         for (let d = 0; d < daysToCheck; d++) {
-          const dayStart = new Date(now.getTime() + d * 86400000);
-          dayStart.setHours(workStart, 0, 0, 0);
-          const dayEnd = new Date(dayStart);
-          dayEnd.setHours(workEnd, 0, 0, 0);
+          const local = localParts(zone, new Date(localDayStart(zone, now, d).getTime() + 12 * 3600000));
+          if (local.weekday === 0 || local.weekday === 6) continue; // Skip weekends
+          const [y, mo, day] = local.date.split('-').map(Number);
+          const dayStart = zonedTime(zone, y, mo, day, workStart, 0);
+          const dayEnd = zonedTime(zone, y, mo, day, workEnd, 0);
 
           if (dayStart < now) dayStart.setTime(now.getTime());
-          if (dayStart.getDay() === 0 || dayStart.getDay() === 6) continue; // Skip weekends
 
           const dayBusy = busySlots.filter((s: any) => {
             const sStart = new Date(s.start);
@@ -254,13 +240,16 @@ export default defineTool({
       case 'create': {
         if (!title || !startTime) return { error: 'title and startTime required for create action' };
 
-        const start = new Date(startTime as string);
-        const end = endTime ? new Date(endTime as string) : new Date(start.getTime() + 3600000);
+        const start = when(startTime);
+        if (!start) return { error: `I couldn't work out the start time "${startTime}". Use an ISO time like "2026-11-20T14:00" or words like "tomorrow 2pm".` };
+        const end = when(endTime) ?? new Date(start.getTime() + 3600000);
+        if (end <= start) return { error: 'The end time must be after the start time.' };
 
+        // The user's time zone also makes recurring events keep their local time across DST changes
         const event: any = {
           summary: title,
-          start: { dateTime: start.toISOString(), timeZone: 'UTC' },
-          end: { dateTime: end.toISOString(), timeZone: 'UTC' },
+          start: { dateTime: start.toISOString(), timeZone: zone },
+          end: { dateTime: end.toISOString(), timeZone: zone },
         };
 
         if (description) event.description = description;
@@ -309,8 +298,16 @@ export default defineTool({
         if (description) existing.description = description;
         if (location) existing.location = location;
         if (color) existing.colorId = color;
-        if (startTime) existing.start = { dateTime: new Date(startTime as string).toISOString(), timeZone: 'UTC' };
-        if (endTime) existing.end = { dateTime: new Date(endTime as string).toISOString(), timeZone: 'UTC' };
+        if (startTime) {
+          const start = when(startTime);
+          if (!start) return { error: `I couldn't work out the start time "${startTime}".` };
+          existing.start = { dateTime: start.toISOString(), timeZone: zone };
+        }
+        if (endTime) {
+          const end = when(endTime);
+          if (!end) return { error: `I couldn't work out the end time "${endTime}".` };
+          existing.end = { dateTime: end.toISOString(), timeZone: zone };
+        }
         if (attendees) {
           existing.attendees = (attendees as string).split(',').map(email => ({ email: email.trim() }));
         }
@@ -354,82 +351,3 @@ export default defineTool({
     }
   },
 });
-
-// ─── Helpers ─────────────────────────────────────────────
-
-async function loadGoogleTokens(): Promise<any | null> {
-  try {
-    const fs = await import('fs');
-    const path = await import('path');
-
-    const tokenPath = path.join(process.cwd(), 'kernova-data', 'google-tokens.json');
-    if (fs.existsSync(tokenPath)) {
-      return JSON.parse(fs.readFileSync(tokenPath, 'utf-8'));
-    }
-
-    const dbUrl = process.env.DATABASE_URL;
-    if (dbUrl) {
-      const { createRequire } = await import('module');
-      const require = createRequire(process.cwd() + '/package.json');
-      const pg = require('pg');
-      const Pool = pg.default?.Pool || pg.Pool;
-      const pool = new Pool({ connectionString: dbUrl });
-      const { rows } = await pool.query("SELECT value FROM app_storage WHERE key = 'google-tokens'");
-      await pool.end();
-      if (rows[0]?.value) return rows[0].value;
-    }
-  } catch {}
-  return null;
-}
-
-async function getValidToken(tokens: any): Promise<string | null> {
-  if (tokens.expiry_date && Date.now() < tokens.expiry_date - 60000) {
-    return tokens.access_token;
-  }
-  if (!tokens.refresh_token) return null;
-
-  try {
-    const res = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: process.env.GOOGLE_CLIENT_ID || '',
-        client_secret: process.env.GOOGLE_CLIENT_SECRET || '',
-        refresh_token: tokens.refresh_token,
-        grant_type: 'refresh_token',
-      }),
-    });
-
-    if (res.ok) {
-      const data = await res.json() as any;
-      tokens.access_token = data.access_token;
-      tokens.expiry_date = Date.now() + (data.expires_in * 1000);
-
-      // Persist refreshed tokens
-      try {
-        const fs = await import('fs');
-        const path = await import('path');
-        fs.writeFileSync(path.join(process.cwd(), 'kernova-data', 'google-tokens.json'), JSON.stringify(tokens, null, 2));
-      } catch {}
-
-      try {
-        const dbUrl = process.env.DATABASE_URL;
-        if (dbUrl) {
-          const { createRequire } = await import('module');
-          const require = createRequire(process.cwd() + '/package.json');
-          const pg = require('pg');
-          const Pool = pg.default?.Pool || pg.Pool;
-          const pool = new Pool({ connectionString: dbUrl });
-          await pool.query(
-            `INSERT INTO app_storage (key, value, updated_at) VALUES ('google-tokens', $1, NOW()) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
-            [JSON.stringify(tokens)]
-          );
-          await pool.end();
-        }
-      } catch {}
-
-      return data.access_token;
-    }
-  } catch {}
-  return null;
-}

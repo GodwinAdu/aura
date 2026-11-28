@@ -1,4 +1,6 @@
 import { defineTool } from '@kernova/framework';
+import { isRealValue } from '../../lib/integrations';
+import { openAiSearch } from '../../lib/openai-search';
 
 export default defineTool({
   name: 'news',
@@ -45,6 +47,22 @@ export default defineTool({
               url: a.url,
               publishedAt: a.publishedAt,
             })),
+          };
+        }
+      }
+
+      // Without a GNews key: OpenAI's web search, which reads current news sites
+      if (isRealValue(ctx.env.OPENAI_API_KEY)) {
+        const subject = query || (topic && topic !== 'general' ? `${topic} news` : 'world news');
+        const found = await openAiSearch(
+          `What are the most important news stories about ${subject} from the last few days? List up to 5, one line each, with the date and the source.`,
+          ctx.env.OPENAI_API_KEY!,
+        );
+        if (found) {
+          return {
+            topic: topic || query || 'top headlines',
+            summary: found.answer,
+            articles: found.results.map(r => ({ title: r.title, url: r.url })),
           };
         }
       }

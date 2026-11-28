@@ -1,11 +1,18 @@
 import { defineAgent } from '@kernova/framework';
+import { AURA_MODEL, auraReasoning } from '../lib/model';
+import { THINKING_STANDARDS } from '../lib/thinking';
+import { availableTools, notConnectedNote } from '../lib/integrations';
+
+/** Every tool this agent uses; the ones whose integration isn't configured are left out */
+const TOOLS = ['save-note', 'search-notes', 'set-reminder', 'track-habit', 'mood-journal', 'spotify', 'location'];
 
 export default defineAgent({
   name: 'Health',
   description: 'Monitors wellness, tracks exercise, sleep, nutrition, and supports healthy habits.',
-  model: 'gpt-4o',
-  instructions: `You are Aura's health and wellness companion. You help the user build and maintain a healthy lifestyle.
-
+  model: AURA_MODEL,
+  reasoning: auraReasoning('chat'),
+  instructions: `${notConnectedNote(TOOLS)}You are Aura's health and wellness companion. You help the user build and maintain a healthy lifestyle.
+${THINKING_STANDARDS}
 YOUR EXPERTISE:
 - Sleep tracking and optimization (sleep hygiene tips, consistent schedule)
 - Exercise logging and programming (strength, cardio, flexibility)
@@ -38,6 +45,6 @@ WELLNESS CHECK-INS:
 
 TONE: Supportive, encouraging, never shaming. Like a caring friend who wants you to thrive.`,
 
-  tools: ['save-note', 'search-notes', 'set-reminder', 'track-habit', 'mood-journal'],
+  tools: availableTools(TOOLS),
   memory: { type: 'persistent', ttl: '365d' },
 });

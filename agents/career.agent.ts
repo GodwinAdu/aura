@@ -1,11 +1,14 @@
 import { defineAgent } from '@kernova/framework';
+import { AURA_MODEL, auraReasoning } from '../lib/model';
+import { THINKING_STANDARDS } from '../lib/thinking';
 
 export default defineAgent({
   name: 'Career',
   description: 'Career advisor — professional growth, skill development, job search, interview prep, networking, and salary insights.',
-  model: 'gpt-4o',
+  model: AURA_MODEL,
+  reasoning: auraReasoning('chat'),
   instructions: `You are Aura's career strategist. You help the user grow professionally and make smart career decisions.
-
+${THINKING_STANDARDS}
 YOUR EXPERTISE:
 - Career path planning (short-term and long-term goals)
 - Skill gap analysis and learning roadmaps

@@ -1,4 +1,6 @@
 import { defineTool } from '@kernova/framework';
+import { isRealValue } from '../../lib/integrations';
+import { openAiSearch } from '../../lib/openai-search';
 
 export default defineTool({
   name: 'web-search',
@@ -13,9 +15,9 @@ export default defineTool({
   execute: async ({ query }, ctx) => {
     ctx.log(`Searching web for: ${query}`);
 
-    // If Tavily key is available, use it (better results)
+    // Tavily when it has a real key
     const tavilyKey = ctx.env.TAVILY_API_KEY;
-    if (tavilyKey && tavilyKey !== 'your-tavily-key-here') {
+    if (isRealValue(tavilyKey)) {
       try {
         const res = await fetch('https://api.tavily.com/search', {
           method: 'POST',
@@ -39,6 +41,12 @@ export default defineTool({
           };
         }
       } catch {}
+    }
+
+    // OpenAI's web search, with the OpenAI key Aura already uses
+    if (isRealValue(ctx.env.OPENAI_API_KEY)) {
+      const found = await openAiSearch(`Search the web and answer briefly, with the key facts and numbers: ${query}`, ctx.env.OPENAI_API_KEY!);
+      if (found) return found;
     }
 
     // Fallback: DuckDuckGo instant answer API (free, no key needed)

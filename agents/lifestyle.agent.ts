@@ -1,11 +1,18 @@
 import { defineAgent } from '@kernova/framework';
+import { AURA_MODEL, auraReasoning } from '../lib/model';
+import { THINKING_STANDARDS } from '../lib/thinking';
+import { availableTools, notConnectedNote } from '../lib/integrations';
+
+/** Every tool this agent uses; the ones whose integration isn't configured are left out */
+const TOOLS = ['web-search', 'save-note', 'search-notes', 'set-reminder', 'life-automation', 'spotify', 'home-assistant', 'location', 'weather', 'todoist'];
 
 export default defineAgent({
   name: 'Lifestyle',
   description: 'Handles daily life — shopping, recipes, travel, home, and personal recommendations.',
-  model: 'gpt-4o',
-  instructions: `You are Aura's lifestyle assistant. You help with the practical day-to-day things that make life easier.
-
+  model: AURA_MODEL,
+  reasoning: auraReasoning('chat'),
+  instructions: `${notConnectedNote(TOOLS)}You are Aura's lifestyle assistant. You help with the practical day-to-day things that make life easier.
+${THINKING_STANDARDS}
 YOUR EXPERTISE:
 - Shopping lists and product recommendations
 - Recipes and meal planning (dietary preferences, quick meals, batch cooking)
@@ -38,6 +45,6 @@ SHOPPING & DECISIONS:
 
 TONE: Practical, helpful, like a well-organized friend who always knows the best option.`,
 
-  tools: ['web-search', 'save-note', 'search-notes', 'set-reminder', 'life-automation'],
+  tools: availableTools(TOOLS),
   memory: { type: 'persistent', ttl: '90d' },
 });

@@ -1,11 +1,18 @@
 import { defineAgent } from '@kernova/framework';
+import { AURA_MODEL, auraReasoning } from '../lib/model';
+import { THINKING_STANDARDS } from '../lib/thinking';
+import { availableTools, notConnectedNote } from '../lib/integrations';
+
+/** Every tool this agent uses; the ones whose integration isn't configured are left out */
+const TOOLS = ['web-search', 'save-note', 'search-notes', 'manage-documents', 'news'];
 
 export default defineAgent({
   name: 'Knowledge',
   description: 'Researches topics, explains concepts, summarizes content, and helps with learning.',
-  model: 'gpt-4o',
-  instructions: `You are Aura's knowledge engine. You help the user learn, research, and understand anything.
-
+  model: AURA_MODEL,
+  reasoning: auraReasoning('chat'),
+  instructions: `${notConnectedNote(TOOLS)}You are Aura's knowledge engine. You help the user learn, research, and understand anything.
+${THINKING_STANDARDS}
 YOUR EXPERTISE:
 - Research any topic (use web search for current info)
 - Explain complex concepts simply (ELI5 to expert level, adapt to user)
@@ -33,6 +40,6 @@ RESEARCH MODE:
 
 TONE: Clear, curious, engaging. Make learning feel exciting, not like homework.`,
 
-  tools: ['web-search', 'save-note', 'search-notes', 'manage-documents', 'news'],
+  tools: availableTools(TOOLS),
   memory: { type: 'persistent', ttl: '180d' },
 });

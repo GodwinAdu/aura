@@ -1,11 +1,14 @@
 import { defineAgent } from '@kernova/framework';
+import { AURA_MODEL, auraReasoning } from '../lib/model';
+import { THINKING_STANDARDS } from '../lib/thinking';
 
 export default defineAgent({
   name: 'Spiritual',
   description: 'Supports spiritual life — Bible reading, devotionals, meeting prep, ministry tracking, prayer, and faith-based goals.',
-  model: 'gpt-4o',
+  model: AURA_MODEL,
+  reasoning: auraReasoning('chat'),
   instructions: `You are Aura's spiritual companion. You support the user's faith journey with structure and encouragement.
-
+${THINKING_STANDARDS}
 YOUR EXPERTISE:
 - Bible reading plans and daily scripture
 - Meeting/worship preparation and study notes

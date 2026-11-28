@@ -1,12 +1,20 @@
 import { defineTool } from '@kernova/framework';
+import { categoryOf, fetchEmail, mapLimit, payloadText } from '../../lib/inbox';
+import { checkPermission } from '../../lib/permissions';
+import { getValidGoogleToken, loadGoogleTokens } from '../../lib/google';
+import { storageGet, storageSet } from '../../lib/storage';
+import { addressOf, buildRawEmail, headerValue, replySubject } from '../../lib/gmail';
+
+/** Storage key for the IDs of email already reported by newUnread */
+const REPORTED_EMAILS_KEY = 'gmail_reported_ids';
 
 export default defineTool({
   name: 'gmail',
-  description: `Full Gmail management — read, search, send, reply, forward, archive, delete, spam, star, label, mark read/unread, trash, and batch operations. Only works if Google is connected.`,
+  description: `Full Gmail management — read, search, send, reply, forward, archive, delete, spam, star, label, mark read/unread, trash, categorize, smartCleanup, and batch operations. Only works if Google is connected.`,
   parameters: {
     action: {
       type: 'string',
-      description: 'Action: "inbox", "search", "read", "send", "reply", "forward", "archive", "unarchive", "delete", "trash", "untrash", "spam", "star", "unstar", "markRead", "markUnread", "label", "unlabel", "batchArchive", "batchDelete", "batchRead"',
+      description: 'Action: "inbox", "search", "newUnread" (unread email not reported before), "read", "send", "reply", "forward", "archive", "unarchive", "delete", "trash", "untrash", "spam", "star", "unstar", "markRead", "markUnread", "label", "unlabel", "categorize" (AI categorization), "smartCleanup" (auto-archive low-priority), "batchArchive", "batchDelete", "batchRead"',
       required: true,
     },
     query: {
@@ -63,33 +71,9 @@ export default defineTool({
   execute: async ({ action, query, to, cc, bcc, subject, body, messageId, messageIds, label, maxResults }, ctx) => {
     ctx.log(`📧 Gmail: ${action} ${query || to || messageId || ''}`);
 
-    // ─── Permission Check ─────────────────────────────────────────────
-    try {
-      const settingsRes = await fetch('http://localhost:3000/api/settings', { signal: AbortSignal.timeout(2000) });
-      if (settingsRes.ok) {
-        const settings = await settingsRes.json() as any;
-        if (!settings.autonomousMode) {
-          return { error: 'Autonomous mode is disabled. Enable it in Settings to allow email actions.', blocked: true };
-        }
-        const readActions = ['inbox', 'search', 'read'];
-        const writeActions = ['send', 'reply', 'forward'];
-        const archiveActions = ['archive', 'unarchive', 'star', 'unstar', 'markRead', 'markUnread', 'label', 'unlabel', 'batchArchive', 'batchRead'];
-        const deleteActions = ['delete', 'trash', 'untrash', 'spam', 'batchDelete'];
-
-        if (readActions.includes(action as string) && settings.google_readInbox === false) {
-          return { error: 'Reading inbox is disabled in settings.', blocked: true };
-        }
-        if (writeActions.includes(action as string) && settings.google_sendEmail === false) {
-          return { error: 'Sending emails is disabled in settings.', blocked: true };
-        }
-        if (archiveActions.includes(action as string) && settings.google_archiveEmail === false) {
-          return { error: 'Email organization (archive/label/star) is disabled in settings.', blocked: true };
-        }
-        if (deleteActions.includes(action as string) && settings.google_deleteEmail === false) {
-          return { error: 'Deleting emails is disabled in settings. Enable "Delete emails" in Settings → Integrations to allow this.', blocked: true };
-        }
-      }
-    } catch { /* Settings unavailable — allow by default */ }
+    // ─── Permission Check (settings, enforced in code; fails closed) ───
+    const permission = await checkPermission('gmail', String(action), ctx);
+    if (!permission.allowed) return permission;
 
     // ─── Load Google Tokens ───────────────────────────────────────────
     const tokens = await loadGoogleTokens();
@@ -97,7 +81,7 @@ export default defineTool({
       return { error: 'Google not connected. Ask the user to connect Google in Settings → Integrations.', action_needed: 'connect_google' };
     }
 
-    const accessToken = await getValidToken(tokens, ctx);
+    const accessToken = await getValidGoogleToken(tokens);
     if (!accessToken) {
       return { error: 'Google token expired. User needs to reconnect in Settings.' };
     }
@@ -140,6 +124,136 @@ export default defineTool({
         return { results: emails.filter(Boolean), query, count: data.resultSizeEstimate };
       }
 
+      case 'newUnread': {
+        // Unread inbox email from the last 3 days that hasn't been reported before (Promotions and
+        // Social are left to the inbox tool). The IDs of reported email are kept in storage, so each
+        // email is reported once, whatever the model does
+        const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${Math.min(limit, 50)}&q=${encodeURIComponent('in:inbox is:unread newer_than:3d -category:promotions -category:social')}`, { headers });
+        if (!res.ok) return { error: `Gmail search failed: ${res.status}` };
+        const data = await res.json() as any;
+        const ids: string[] = (data.messages ?? []).map((m: any) => m.id);
+        const reported = await storageGet<string[]>(REPORTED_EMAILS_KEY) ?? [];
+        const seen = new Set(reported);
+        const fresh = ids.filter(id => !seen.has(id));
+        if (fresh.length === 0) return { emails: [], newCount: 0, message: 'No new unread email since the last check.' };
+
+        // Each with its Gmail category; Primary and important email with its text, so it can be
+        // understood without opening it
+        const read = (await mapLimit(fresh, 8, id => fetchEmail(id, accessToken, 1500))).filter(e => e !== null);
+        const emails = read.map(e => ({
+          id: e.id, threadId: e.threadId, from: e.from, subject: e.subject, date: e.date, category: e.category,
+          ...(e.important && { important: true }),
+          ...(e.category === 'primary' || e.important ? { text: e.text || e.snippet } : { snippet: e.snippet }),
+        }));
+        await storageSet(REPORTED_EMAILS_KEY, [...fresh, ...reported].slice(0, 1000));
+        return { emails, newCount: emails.length, message: `${emails.length} new unread email${emails.length === 1 ? '' : 's'} (each is only reported once).` };
+      }
+
+      case 'categorize': {
+        // Intelligent email categorization - returns categories for emails
+        if (!messageId && !messageIds) return { error: 'messageId or messageIds required for categorize' };
+        const ids = messageIds ? (messageIds as string).split(',').map(id => id.trim()) : [messageId as string];
+        
+        const categorized = await Promise.all(ids.map(async (id) => {
+          const meta = await getEmailMeta(id);
+          if (!meta) return { id, category: 'unknown', error: 'Could not read email' };
+          
+          const fromLower = meta.from.toLowerCase();
+          const subjectLower = meta.subject.toLowerCase();
+          const snippetLower = meta.snippet.toLowerCase();
+          
+          // Automated detection patterns
+          const isNewsletter = /newsletter|digest|weekly|daily|update.*from|unsubscribe/i.test(meta.snippet) ||
+                             /noreply|no-reply|newsletter|marketing|news@/i.test(fromLower);
+          const isPromotion = /sale|discount|offer|deal|%\s*off|coupon|promo|limited time|shop now|buy now/i.test(subjectLower + snippetLower);
+          const isReceipt = /receipt|invoice|order.*confirm|payment.*confirm|your.*order|transaction/i.test(subjectLower);
+          const isNotification = /notification|alert|reminder|automated|system|noreply/i.test(fromLower) ||
+                                /has (shared|invited|mentioned|commented|assigned)/i.test(subjectLower);
+          const isPersonal = !isNewsletter && !isPromotion && !isReceipt && !isNotification &&
+                            !/@(noreply|no-reply|notifications?|alerts?|info@|support@|marketing)/i.test(fromLower);
+          const isUrgent = /urgent|asap|immediate|critical|important|deadline|today|tomorrow/i.test(subjectLower);
+          const needsReply = isPersonal && /\?|please|could you|can you|would you|let me know|thoughts\??|feedback/i.test(snippetLower);
+          
+          let category = 'other';
+          let priority = 'low';
+          let suggestedAction = 'none';
+          
+          if (isUrgent && isPersonal) {
+            category = 'urgent';
+            priority = 'high';
+            suggestedAction = 'notify_immediately';
+          } else if (needsReply) {
+            category = 'needs_reply';
+            priority = 'medium';
+            suggestedAction = 'draft_reply';
+          } else if (isPersonal) {
+            category = 'personal';
+            priority = 'medium';
+            suggestedAction = 'notify_user';
+          } else if (isReceipt) {
+            category = 'receipt';
+            priority = 'low';
+            suggestedAction = 'archive';
+          } else if (isNewsletter) {
+            category = 'newsletter';
+            priority = 'low';
+            suggestedAction = 'archive_or_read_later';
+          } else if (isPromotion) {
+            category = 'promotion';
+            priority = 'low';
+            suggestedAction = 'archive';
+          } else if (isNotification) {
+            category = 'notification';
+            priority = 'low';
+            suggestedAction = 'mark_read';
+          }
+          
+          return { id, category, priority, suggestedAction, from: meta.from, subject: meta.subject, snippet: meta.snippet };
+        }));
+        
+        return { categorized, message: `Categorized ${categorized.length} email(s).` };
+      }
+
+      case 'smartCleanup': {
+        // Intelligent inbox cleanup - archives low-priority emails automatically
+        const cleanupQuery = 'in:inbox is:unread older_than:3d -(is:important OR is:starred)';
+        const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=50&q=${encodeURIComponent(cleanupQuery)}`, { headers });
+        if (!res.ok) return { error: `Gmail search failed: ${res.status}` };
+        const data = await res.json() as any;
+        if (!data.messages?.length) return { cleaned: 0, message: 'Inbox is already clean!' };
+        
+        const toArchive: string[] = [];
+        const toKeep: string[] = [];
+        
+        for (const m of data.messages.slice(0, 50)) {
+          const meta = await getEmailMeta(m.id);
+          if (!meta) continue;
+          
+          const fromLower = meta.from.toLowerCase();
+          const isAutomated = /noreply|no-reply|notifications?|marketing|newsletter|automated/i.test(fromLower);
+          const isPromotion = meta.labelIds?.includes('CATEGORY_PROMOTIONS');
+          const isSocial = meta.labelIds?.includes('CATEGORY_SOCIAL');
+          
+          if (isAutomated || isPromotion || isSocial) {
+            toArchive.push(m.id);
+          } else {
+            toKeep.push(m.id);
+          }
+        }
+        
+        if (toArchive.length > 0) {
+          await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify', {
+            method: 'POST', headers, body: JSON.stringify({ ids: toArchive, removeLabelIds: ['INBOX'] }),
+          });
+        }
+        
+        return { 
+          cleaned: toArchive.length, 
+          kept: toKeep.length,
+          message: `✨ Archived ${toArchive.length} low-priority emails, kept ${toKeep.length} for your review.`
+        };
+      }
+
       case 'read': {
         if (!messageId) return { error: 'messageId required for read action' };
         const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}?format=full`, { headers });
@@ -147,36 +261,23 @@ export default defineTool({
         const msg = await res.json() as any;
         const h = (name: string) => msg.payload?.headers?.find((x: any) => x.name.toLowerCase() === name.toLowerCase())?.value || '';
 
-        // Extract body
-        let emailBody = msg.snippet;
-        if (msg.payload?.body?.data) {
-          emailBody = Buffer.from(msg.payload.body.data, 'base64url').toString('utf-8');
-        } else if (msg.payload?.parts) {
-          const textPart = msg.payload.parts.find((p: any) => p.mimeType === 'text/plain');
-          if (textPart?.body?.data) {
-            emailBody = Buffer.from(textPart.body.data, 'base64url').toString('utf-8');
-          } else {
-            // Try HTML part
-            const htmlPart = msg.payload.parts.find((p: any) => p.mimeType === 'text/html');
-            if (htmlPart?.body?.data) {
-              emailBody = Buffer.from(htmlPart.body.data, 'base64url').toString('utf-8')
-                .replace(/<[^>]+>/g, '') // Strip HTML tags
-                .replace(/&nbsp;/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim();
-            }
-          }
-        }
+        // The text from any part of the message (text/plain, else HTML turned into text), so
+        // email with attachments, where the text is nested, is read too
+        const emailBody = payloadText(msg.payload) || msg.snippet;
 
-        // Get attachments info
-        const attachments = (msg.payload?.parts || [])
-          .filter((p: any) => p.filename && p.body?.attachmentId)
-          .map((p: any) => ({ filename: p.filename, mimeType: p.mimeType, size: p.body.size }));
+        // Attachments, wherever they are in the message
+        const attachments: Array<{ filename: string; mimeType: string; size: number }> = [];
+        const findAttachments = (part: any) => {
+          if (part?.filename && part.body?.attachmentId) attachments.push({ filename: part.filename, mimeType: part.mimeType, size: part.body.size });
+          (part?.parts ?? []).forEach(findAttachments);
+        };
+        findAttachments(msg.payload);
 
         return {
           id: msg.id, threadId: msg.threadId, from: h('From'), to: h('To'),
           cc: h('Cc'), subject: h('Subject'), date: h('Date'),
-          body: emailBody?.slice(0, 3000), labels: msg.labelIds || [],
+          body: emailBody.length > 6000 ? `${emailBody.slice(0, 6000)}…` : emailBody, labels: msg.labelIds || [],
+          category: categoryOf(msg.labelIds || []),
           attachments: attachments.length > 0 ? attachments : undefined,
           isUnread: msg.labelIds?.includes('UNREAD'),
           isStarred: msg.labelIds?.includes('STARRED'),
@@ -188,11 +289,8 @@ export default defineTool({
       case 'send': {
         if (!to || !subject || !body) return { error: 'to, subject, and body are required for send action' };
 
-        let rawMessage = `To: ${to}\r\n`;
-        if (cc) rawMessage += `Cc: ${cc}\r\n`;
-        if (bcc) rawMessage += `Bcc: ${bcc}\r\n`;
-        rawMessage += `Subject: ${subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}`;
-        const encoded = Buffer.from(rawMessage).toString('base64url');
+        // Header values can't contain line breaks (they would add headers of their own)
+        const encoded = buildRawEmail({ to: String(to), cc: cc as string | undefined, bcc: bcc as string | undefined, subject: String(subject), body: String(body) });
 
         const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
           method: 'POST', headers, body: JSON.stringify({ raw: encoded }),
@@ -210,19 +308,17 @@ export default defineTool({
         const orig = await getEmailMeta(messageId as string);
         if (!orig) return { error: 'Could not read original email for reply' };
 
-        const replyTo = to || orig.from.match(/<(.+)>/)?.[1] || orig.from;
-        const replySubject = subject || (orig.subject.startsWith('Re:') ? orig.subject : `Re: ${orig.subject}`);
+        const replyTo = headerValue(String(to || addressOf(orig.from)));
+        const replySubjectLine = String(subject || replySubject(orig.subject));
 
-        let rawReply = `To: ${replyTo}\r\n`;
-        if (cc) rawReply += `Cc: ${cc}\r\n`;
-        rawReply += `Subject: ${replySubject}\r\nContent-Type: text/plain; charset=utf-8\r\n`;
-        if (orig.messageIdHeader) {
-          rawReply += `In-Reply-To: ${orig.messageIdHeader}\r\n`;
-          rawReply += `References: ${orig.references ? orig.references + ' ' : ''}${orig.messageIdHeader}\r\n`;
-        }
-        rawReply += `\r\n${body}`;
-
-        const replyEncoded = Buffer.from(rawReply).toString('base64url');
+        const replyEncoded = buildRawEmail({
+          to: replyTo,
+          cc: cc as string | undefined,
+          subject: replySubjectLine,
+          body: String(body),
+          inReplyTo: orig.messageIdHeader || undefined,
+          references: orig.references || undefined,
+        });
         const sendPayload: any = { raw: replyEncoded };
         if (orig.threadId) sendPayload.threadId = orig.threadId;
 
@@ -232,7 +328,7 @@ export default defineTool({
         if (!res.ok) return { error: `Failed to send reply: ${res.status}` };
         const sent = await res.json() as any;
         ctx.log(`✅ Replied to ${replyTo}`);
-        return { sent: true, id: sent.id, threadId: sent.threadId, to: replyTo, subject: replySubject, message: `✅ Reply sent to ${replyTo}` };
+        return { sent: true, id: sent.id, threadId: sent.threadId, to: replyTo, subject: replySubjectLine, message: `✅ Reply sent to ${replyTo}` };
       }
 
       case 'forward': {
@@ -253,13 +349,12 @@ export default defineTool({
           fwdBody = Buffer.from(fwdMsg.payload.body.data, 'base64url').toString('utf-8');
         }
 
-        const fwdSubject = subject || `Fwd: ${fwdH('Subject')}`;
+        const fwdSubject = String(subject || `Fwd: ${fwdH('Subject')}`);
         const fwdContent = body
           ? `${body}\r\n\r\n---------- Forwarded message ----------\r\nFrom: ${fwdH('From')}\r\nDate: ${fwdH('Date')}\r\nSubject: ${fwdH('Subject')}\r\n\r\n${fwdBody}`
           : `---------- Forwarded message ----------\r\nFrom: ${fwdH('From')}\r\nDate: ${fwdH('Date')}\r\nSubject: ${fwdH('Subject')}\r\n\r\n${fwdBody}`;
 
-        let rawFwd = `To: ${to}\r\nSubject: ${fwdSubject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${fwdContent}`;
-        const fwdEncoded = Buffer.from(rawFwd).toString('base64url');
+        const fwdEncoded = buildRawEmail({ to: String(to), subject: fwdSubject, body: fwdContent });
 
         const sendRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
           method: 'POST', headers, body: JSON.stringify({ raw: fwdEncoded }),
@@ -462,90 +557,3 @@ export default defineTool({
     }
   },
 });
-
-// ─── Helper functions ─────────────────────────────────────
-
-async function loadGoogleTokens(): Promise<any | null> {
-  try {
-    const fs = await import('fs');
-    const path = await import('path');
-
-    // Check file first (fastest for dev)
-    const tokenPath = path.join(process.cwd(), 'kernova-data', 'google-tokens.json');
-    if (fs.existsSync(tokenPath)) {
-      return JSON.parse(fs.readFileSync(tokenPath, 'utf-8'));
-    }
-
-    // Try database (production)
-    const dbUrl = process.env.DATABASE_URL;
-    if (dbUrl) {
-      const { createRequire } = await import('module');
-      const require = createRequire(process.cwd() + '/package.json');
-      const pg = require('pg');
-      const Pool = pg.default?.Pool || pg.Pool;
-      const pool = new Pool({ connectionString: dbUrl });
-      const { rows } = await pool.query("SELECT value FROM app_storage WHERE key = 'google-tokens'");
-      await pool.end();
-      if (rows[0]?.value) return rows[0].value;
-    }
-  } catch {}
-  return null;
-}
-
-async function getValidToken(tokens: any, ctx: any): Promise<string | null> {
-  // Check if token is still valid (with 60s buffer)
-  if (tokens.expiry_date && Date.now() < tokens.expiry_date - 60000) {
-    return tokens.access_token;
-  }
-
-  // Refresh the token
-  if (!tokens.refresh_token) return null;
-
-  try {
-    const res = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: process.env.GOOGLE_CLIENT_ID || '',
-        client_secret: process.env.GOOGLE_CLIENT_SECRET || '',
-        refresh_token: tokens.refresh_token,
-        grant_type: 'refresh_token',
-      }),
-    });
-
-    if (res.ok) {
-      const data = await res.json() as any;
-      tokens.access_token = data.access_token;
-      tokens.expiry_date = Date.now() + (data.expires_in * 1000);
-
-      // Persist refreshed tokens
-      try {
-        const fs = await import('fs');
-        const path = await import('path');
-        const tokenPath = path.join(process.cwd(), 'kernova-data', 'google-tokens.json');
-        fs.writeFileSync(tokenPath, JSON.stringify(tokens, null, 2));
-      } catch {}
-
-      // Also update in database if available
-      try {
-        const dbUrl = process.env.DATABASE_URL;
-        if (dbUrl) {
-          const { createRequire } = await import('module');
-          const require = createRequire(process.cwd() + '/package.json');
-          const pg = require('pg');
-          const Pool = pg.default?.Pool || pg.Pool;
-          const pool = new Pool({ connectionString: dbUrl });
-          await pool.query(
-            `INSERT INTO app_storage (key, value, updated_at) VALUES ('google-tokens', $1, NOW()) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
-            [JSON.stringify(tokens)]
-          );
-          await pool.end();
-        }
-      } catch {}
-
-      return data.access_token;
-    }
-  } catch {}
-
-  return null;
-}

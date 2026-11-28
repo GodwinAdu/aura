@@ -1,4 +1,5 @@
 import { defineTool } from '@kernova/framework';
+import { checkPermission } from '../../lib/permissions';
 
 export default defineTool({
   name: 'whatsapp',
@@ -53,23 +54,9 @@ export default defineTool({
   execute: async ({ action, to, message, templateName, templateParams, mediaUrl, mediaType, messageId, maxResults }, ctx) => {
     ctx.log(`📱 WhatsApp: ${action} ${to || messageId || ''}`);
 
-    // ─── Permission Check ─────────────────────────────────────────────
-    try {
-      const settingsRes = await fetch('http://localhost:3000/api/settings', { signal: AbortSignal.timeout(2000) });
-      if (settingsRes.ok) {
-        const settings = await settingsRes.json() as any;
-
-        const readActions = ['getMessages', 'getContacts', 'getProfile'];
-        const sendActions = ['sendMessage', 'sendTemplate', 'sendMedia', 'markRead'];
-
-        if (readActions.includes(action as string) && settings.whatsapp_read === false) {
-          return { error: 'Reading WhatsApp is disabled in settings.', blocked: true };
-        }
-        if (sendActions.includes(action as string) && settings.whatsapp_send === false) {
-          return { error: 'Sending WhatsApp messages is disabled in settings.', blocked: true };
-        }
-      }
-    } catch { /* Settings unavailable — allow by default */ }
+    // ─── Permission Check (settings, enforced in code; fails closed) ───
+    const permission = await checkPermission('whatsapp', String(action), ctx);
+    if (!permission.allowed) return permission;
 
     // ─── Auth Check ───────────────────────────────────────────────────
     const token = process.env.WHATSAPP_TOKEN;

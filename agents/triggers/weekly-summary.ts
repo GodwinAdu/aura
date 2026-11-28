@@ -1,22 +1,21 @@
 import { defineTrigger } from '@kernova/framework';
+import { gate } from '../../lib/trigger-gates';
 
 export default defineTrigger({
   name: 'weekly-summary',
-  description: 'Send a comprehensive weekly summary every Sunday evening',
-  event: 'schedule.weekly',
-  agent: 'assistant',
-  goal: `Generate and email a weekly summary to the user. Include:
-1. What they accomplished this week (from memory/conversations)
-2. Goals progress (any goals they're tracking)
-3. Health/habit streaks (if they've been logging)
-4. Financial summary (if they've been logging expenses)
-5. Key things learned about them this week (new memories)
-6. Suggestions for next week
+  description: 'Weekly review on Sunday evening (18:00 in the user\'s time zone)',
+  event: '* * * * *',
+  agent: 'autopilot',
+  when: gate({ trigger: 'weekly-summary', dailyAt: '18:00', weekday: 0 }),
+  goal: `It's Sunday evening. Write the user's week in review.
 
-Send via email using send-email tool (subject: "Your Week with Aura — [date range]").
-If no email stored, save this report to memory instead so it shows when they next chat.
-
-Format it as a clean, readable report. Not too long — highlights only.`,
+1. companion-context with focus "this week: goals, habits, work, wins, struggles".
+2. Gather: goals progress (manage-goals action "list"), habit streaks (track-habit), and what happened this
+   week from memory (search-notes) and the recent conversation.
+3. Write a short, warm review: 3-5 highlights (wins first), one honest pattern you noticed ("you skipped
+   runs on days with late meetings"), and one suggestion for next week. No filler, no empty sections.
+4. Send it with notify-user. If the user has Email notifications on, also email it: send-email to "user",
+   subject "Your week — [date range]", isReport true.`,
   priority: 'low',
-  cooldown: 604800000, // Once per week
+  cooldown: 24 * 3600_000,
 });

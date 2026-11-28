@@ -1,4 +1,5 @@
 import { defineTool } from '@kernova/framework';
+import { checkPermission } from '../../lib/permissions';
 
 export default defineTool({
   name: 'github',
@@ -78,26 +79,9 @@ export default defineTool({
   execute: async ({ action, owner, repo, title, body, query, state, labels, assignees, branch, baseBranch, issueNumber, prNumber, maxResults }, ctx) => {
     ctx.log(`🐙 GitHub: ${action} ${owner || ''}/${repo || ''}`);
 
-    // ─── Permission Check ─────────────────────────────────────────────
-    try {
-      const settingsRes = await fetch('http://localhost:3000/api/settings', { signal: AbortSignal.timeout(2000) });
-      if (settingsRes.ok) {
-        const settings = await settingsRes.json() as any;
-
-        const readActions = ['repos', 'issues', 'pullRequests', 'searchCode', 'notifications', 'profile', 'commits'];
-        const writeActions = ['createIssue', 'createPR', 'star'];
-
-        if (readActions.includes(action as string) && settings.github_readRepos === false) {
-          return { error: 'Reading GitHub repos is disabled in settings.', blocked: true };
-        }
-        if (writeActions.includes(action as string) && settings.github_writeRepos === false) {
-          return { error: 'Writing to GitHub repos is disabled in settings.', blocked: true };
-        }
-        if (['createIssue'].includes(action as string) && settings.github_manageIssues === false) {
-          return { error: 'Managing GitHub issues is disabled in settings.', blocked: true };
-        }
-      }
-    } catch { /* Settings unavailable — allow by default */ }
+    // ─── Permission Check (settings, enforced in code; fails closed) ───
+    const permission = await checkPermission('github', String(action), ctx);
+    if (!permission.allowed) return permission;
 
     // ─── Auth Check ───────────────────────────────────────────────────
     const token = process.env.GITHUB_TOKEN;

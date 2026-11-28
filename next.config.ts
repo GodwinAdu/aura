@@ -19,6 +19,11 @@ const nextConfig: NextConfig = {
         destination: `${kernova_url}/threads/:path*`,
       },
       {
+        // The mobile app's connection check
+        source: '/api/health',
+        destination: `${kernova_url}/health`,
+      },
+      {
         source: '/v1/:path*',
         destination: `${kernova_url}/v1/:path*`,
       },

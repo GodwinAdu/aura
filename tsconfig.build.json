@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "outDir": "./dist",
+    "skipLibCheck": true,
+    "declaration": false,
+    "esModuleInterop": true
+  },
+  "include": [
+    "agents/**/*",
+    "memory/**/*",
+    "kernova.config.ts"
+  ],
+  "exclude": [
+    "app/**/*",
+    "node_modules/**/*",
+    ".next/**/*"
+  ]
+}

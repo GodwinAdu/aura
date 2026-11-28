@@ -1,22 +1,54 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { storageGet, storageSet } from '@/lib/storage';
 
-const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || 'kernova-verify-token';
+/**
+ * WhatsApp Cloud API webhook. Open without signing in, so it checks Meta's credentials instead:
+ * - GET (subscription check) needs WHATSAPP_VERIFY_TOKEN
+ * - POST (messages) needs a valid X-Hub-Signature-256, made with WHATSAPP_APP_SECRET
+ *   (Meta App Dashboard → App settings → Basic → App secret)
+ * Without them, nobody can feed Aura fake WhatsApp messages.
+ */
+
+function sameText(a: string, b: string): boolean {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
 
 export async function GET(req: NextRequest) {
+  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN;
   const { searchParams } = new URL(req.url);
   const mode = searchParams.get('hub.mode');
   const token = searchParams.get('hub.verify_token');
   const challenge = searchParams.get('hub.challenge');
 
-  if (mode === 'subscribe' && token === VERIFY_TOKEN) {
+  if (verifyToken && mode === 'subscribe' && token && sameText(token, verifyToken)) {
     return new NextResponse(challenge, { status: 200 });
   }
   return NextResponse.json({ error: 'Verification failed' }, { status: 403 });
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
+  const appSecret = process.env.WHATSAPP_APP_SECRET;
+  if (!appSecret) {
+    console.error('[WhatsApp] Set WHATSAPP_APP_SECRET to receive messages (it verifies they come from Meta).');
+    return NextResponse.json({ error: 'Webhook not configured' }, { status: 503 });
+  }
+
+  const raw = await req.text();
+  const signature = req.headers.get('x-hub-signature-256') || '';
+  const expected = `sha256=${createHmac('sha256', appSecret).update(raw).digest('hex')}`;
+  if (!sameText(signature, expected)) {
+    return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
+  }
+
+  let body: any;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
 
   // Extract messages from webhook payload
   const entries = body?.entry || [];

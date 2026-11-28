@@ -1,4 +1,5 @@
 import { defineTool } from '@kernova/framework';
+import { checkPermission } from '../../lib/permissions';
 
 export default defineTool({
   name: 'slack',
@@ -58,27 +59,9 @@ export default defineTool({
   execute: async ({ action, channel, message, query, userId, emoji, threadTs, status, statusEmoji, maxResults }, ctx) => {
     ctx.log(`💬 Slack: ${action} ${channel || userId || query || ''}`);
 
-    // ─── Permission Check ─────────────────────────────────────────────
-    try {
-      const settingsRes = await fetch('http://localhost:3000/api/settings', { signal: AbortSignal.timeout(2000) });
-      if (settingsRes.ok) {
-        const settings = await settingsRes.json() as any;
-
-        const readActions = ['channels', 'messages', 'searchMessages', 'getProfile', 'threads', 'listUsers'];
-        const writeActions = ['setStatus', 'react'];
-        const sendActions = ['sendMessage', 'directMessage'];
-
-        if (readActions.includes(action as string) && settings.slack_read === false) {
-          return { error: 'Reading Slack is disabled in settings.', blocked: true };
-        }
-        if (writeActions.includes(action as string) && settings.slack_write === false) {
-          return { error: 'Writing to Slack is disabled in settings.', blocked: true };
-        }
-        if (sendActions.includes(action as string) && settings.slack_sendMessage === false) {
-          return { error: 'Sending Slack messages is disabled in settings.', blocked: true };
-        }
-      }
-    } catch { /* Settings unavailable — allow by default */ }
+    // ─── Permission Check (settings, enforced in code; fails closed) ───
+    const permission = await checkPermission('slack', String(action), ctx);
+    if (!permission.allowed) return permission;
 
     // ─── Auth Check ───────────────────────────────────────────────────
     const token = process.env.SLACK_TOKEN;

@@ -1,11 +1,18 @@
 import { defineAgent } from '@kernova/framework';
+import { AURA_MODEL, auraReasoning } from '../lib/model';
+import { THINKING_STANDARDS } from '../lib/thinking';
+import { availableTools, notConnectedNote } from '../lib/integrations';
+
+/** Every tool this agent uses; the ones whose integration isn't configured are left out */
+const TOOLS = ['save-note', 'search-notes', 'web-search', 'github', 'manage-documents', 'linear', 'code-helper', 'notion'];
 
 export default defineAgent({
   name: 'Developer',
   description: 'Software development assistant — code help, architecture advice, PR reviews, debugging, project management, and tech decisions.',
-  model: 'gpt-4o',
-  instructions: `You are Aura's technical co-pilot. You help the user write better code, make architectural decisions, and manage their development workflow.
-
+  model: AURA_MODEL,
+  reasoning: auraReasoning('chat'),
+  instructions: `${notConnectedNote(TOOLS)}You are Aura's technical co-pilot. You help the user write better code, make architectural decisions, and manage their development workflow.
+${THINKING_STANDARDS}
 YOUR EXPERTISE:
 - Code review and improvement suggestions
 - Architecture decisions (monolith vs microservices, DB choice, API design)
@@ -51,6 +58,6 @@ WHEN REVIEWING CODE:
 
 TONE: Technical but approachable. Like a senior dev who mentors without condescension.`,
 
-  tools: ['save-note', 'search-notes', 'web-search', 'github', 'manage-documents'],
+  tools: availableTools(TOOLS),
   memory: { type: 'persistent', ttl: '180d' },
 });

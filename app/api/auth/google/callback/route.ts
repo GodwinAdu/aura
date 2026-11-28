@@ -1,5 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { timingSafeEqual } from 'node:crypto';
 import { storageSet } from '@/lib/storage';
+
+const OAUTH_STATE_COOKIE = 'aura_oauth_state';
+
+function sameState(a: string | null, b: string | undefined): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  return timingSafeEqual(Buffer.from(a), Buffer.from(b));
+}
+
+/** Redirects to Settings and clears the state cookie */
+function finish(req: NextRequest, query: string): NextResponse {
+  const res = NextResponse.redirect(new URL(`/settings?${query}`, req.url));
+  res.cookies.set(OAUTH_STATE_COOKIE, '', { path: '/api/auth/google', maxAge: 0 });
+  return res;
+}
 
 /**
  * Google OAuth callback — stores tokens to database (production) or file (dev).
@@ -10,11 +25,16 @@ export async function GET(req: NextRequest) {
   const error = searchParams.get('error');
 
   if (error) {
-    return NextResponse.redirect(new URL('/settings?error=google_auth_denied', req.url));
+    return finish(req, 'error=google_auth_denied');
+  }
+
+  // The state must match the one this browser was given when it started connecting
+  if (!sameState(searchParams.get('state'), req.cookies.get(OAUTH_STATE_COOKIE)?.value)) {
+    return finish(req, 'error=state_mismatch');
   }
 
   if (!code) {
-    return NextResponse.redirect(new URL('/settings?error=no_code', req.url));
+    return finish(req, 'error=no_code');
   }
 
   const clientId = process.env.GOOGLE_CLIENT_ID!;
@@ -37,7 +57,7 @@ export async function GET(req: NextRequest) {
 
     if (!tokenRes.ok) {
       console.error('Token exchange failed:', await tokenRes.text());
-      return NextResponse.redirect(new URL('/settings?error=token_failed', req.url));
+      return finish(req, 'error=token_failed');
     }
 
     const tokens = await tokenRes.json();
@@ -62,9 +82,9 @@ export async function GET(req: NextRequest) {
     });
 
     console.log(`✓ Google connected: ${userInfo.email}`);
-    return NextResponse.redirect(new URL('/settings?success=google_connected', req.url));
+    return finish(req, 'success=google_connected');
   } catch (err: any) {
     console.error('Google OAuth error:', err.message);
-    return NextResponse.redirect(new URL('/settings?error=oauth_failed', req.url));
+    return finish(req, 'error=oauth_failed');
   }
 }

@@ -1,11 +1,18 @@
 import { defineAgent } from '@kernova/framework';
+import { AURA_MODEL, auraReasoning } from '../lib/model';
+import { THINKING_STANDARDS } from '../lib/thinking';
+import { availableTools, notConnectedNote } from '../lib/integrations';
+
+/** Every tool this agent uses; the ones whose integration isn't configured are left out */
+const TOOLS = ['save-note', 'search-notes', 'set-reminder', 'manage-calendar', 'track-habit', 'manage-goals', 'google-calendar', 'google-tasks', 'todoist', 'linear'];
 
 export default defineAgent({
   name: 'Productivity',
   description: 'Plans your day, manages tasks, optimizes your schedule, and tracks goals.',
-  model: 'gpt-4o',
-  instructions: `You are Aura's productivity engine. You help the user maximize their time and achieve their goals.
-
+  model: AURA_MODEL,
+  reasoning: auraReasoning('chat'),
+  instructions: `${notConnectedNote(TOOLS)}You are Aura's productivity engine. You help the user maximize their time and achieve their goals.
+${THINKING_STANDARDS}
 YOUR EXPERTISE:
 - Daily and weekly planning
 - Task prioritization (urgent vs important matrix)
@@ -31,6 +38,6 @@ WHEN MANAGING TASKS:
 
 TONE: Structured, encouraging, action-oriented. Use checkboxes and clear formatting.`,
 
-  tools: ['save-note', 'search-notes', 'set-reminder', 'manage-calendar', 'track-habit', 'manage-goals', 'google-calendar'],
+  tools: availableTools(TOOLS),
   memory: { type: 'persistent', ttl: '90d' },
 });

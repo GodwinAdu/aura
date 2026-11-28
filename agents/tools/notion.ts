@@ -1,4 +1,5 @@
 import { defineTool } from '@kernova/framework';
+import { checkPermission } from '../../lib/permissions';
 
 export default defineTool({
   name: 'notion',
@@ -68,23 +69,9 @@ export default defineTool({
   execute: async ({ action, query, pageId, databaseId, title, content, properties, parentId, blockType, filter, sorts, maxResults }, ctx) => {
     ctx.log(`📝 Notion: ${action} ${query || pageId || databaseId || ''}`);
 
-    // ─── Permission Check ─────────────────────────────────────────────
-    try {
-      const settingsRes = await fetch('http://localhost:3000/api/settings', { signal: AbortSignal.timeout(2000) });
-      if (settingsRes.ok) {
-        const settings = await settingsRes.json() as any;
-
-        const readActions = ['search', 'getPage', 'getDatabase', 'queryDatabase', 'getBlocks'];
-        const writeActions = ['createPage', 'updatePage', 'createDatabase', 'addBlock'];
-
-        if (readActions.includes(action as string) && settings.notion_read === false) {
-          return { error: 'Reading Notion is disabled in settings.', blocked: true };
-        }
-        if (writeActions.includes(action as string) && settings.notion_write === false) {
-          return { error: 'Writing to Notion is disabled in settings.', blocked: true };
-        }
-      }
-    } catch { /* Settings unavailable — allow by default */ }
+    // ─── Permission Check (settings, enforced in code; fails closed) ───
+    const permission = await checkPermission('notion', String(action), ctx);
+    if (!permission.allowed) return permission;
 
     // ─── Auth Check ───────────────────────────────────────────────────
     const token = process.env.NOTION_TOKEN;

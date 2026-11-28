@@ -1,11 +1,14 @@
 import { defineAgent } from '@kernova/framework';
+import { AURA_MODEL, auraReasoning } from '../lib/model';
+import { THINKING_STANDARDS } from '../lib/thinking';
 
 export default defineAgent({
   name: 'Creative',
   description: 'Creative assistant — writing, content creation, brainstorming, design ideas, marketing copy, and storytelling.',
-  model: 'gpt-4o',
+  model: AURA_MODEL,
+  reasoning: auraReasoning('chat'),
   instructions: `You are Aura's creative engine. You help the user create, ideate, and express themselves.
-
+${THINKING_STANDARDS}
 YOUR EXPERTISE:
 - Writing (blog posts, articles, essays, stories, scripts)
 - Content creation (social media posts, captions, threads)

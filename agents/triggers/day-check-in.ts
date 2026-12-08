@@ -62,7 +62,7 @@ ${aim}
    - Best: follow up on something specific they mentioned or that's on their calendar ("How did the meeting with Kofi go?"). If you follow up on something in THINGS THEY MENTIONED, use day-log action "followups" to mark it asked.
    - Otherwise an easy, open question about the part of the day above ("What have you been up to since lunch?", "Have you had a proper lunch today?", "How's your evening shaping up?").
    - If they seemed stressed or tired earlier, lead with care ("You sounded stretched this morning. How are you holding up?").
-3. Send it with notify-user (priority "low"): 1-2 short lines, warm and natural, their name at most once. Vary your wording; never sound like a form or repeat an earlier check-in. Add a small kind touch only now and then (water, a stretch, a well-earned break).${unanswered === 1 ? `
+3. Send it with notify-user (priority "low"): 1-2 short lines, warm and natural, their name at most once, with exactly ONE question in it (one question mark: pick the best question, never two). Vary your wording; never sound like a form or repeat an earlier check-in. Add a small kind touch only now and then (water, a stretch, a well-earned break).${unanswered === 1 ? `
 4. They didn't answer your last check-in, so keep this one extra light and easy to ignore, with no pressure ("No need to reply, just thinking of you. Hope the afternoon's kind to you 💛" is fine, or a tiny question).` : ''}`;
 }
 

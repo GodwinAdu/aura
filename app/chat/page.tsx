@@ -11,7 +11,7 @@ import { Composer } from './composer';
 import { Markdown } from '../components/markdown';
 import { readAgentStream, replyErrorMessage } from '@/lib/agent-stream';
 import { 
-  AuraLogo, AuraLogoSmall, PlusIcon, SendIcon, BrainIcon, ActivityIcon, SettingsIcon, 
+  AuraLogo, AuraLogoSmall, PlusIcon, SendIcon, BrainIcon, ActivityIcon, SparklesIcon, SettingsIcon, 
   BellIcon, MicIcon, MicOffIcon, CopyIcon, RefreshIcon, EditIcon, TrashIcon, 
   ThumbsUpIcon, ThumbsDownIcon, PaperclipIcon, SearchIcon, ShareIcon, PinIcon, 
   DownloadIcon, MoreHorizontalIcon, StopIcon, ForwardIcon, CheckIcon, XIcon,
@@ -753,6 +753,7 @@ export default function ChatPage() {
             Export chat
           </button>
           <NavLink href="/memory" icon={<BrainIcon size={16} />} label="Memory" />
+          <NavLink href="/insights" icon={<SparklesIcon size={16} />} label="Insights" />
           <NavLink href="/activity" icon={<ActivityIcon size={16} />} label="Activity" />
           <NavLink href="/settings" icon={<SettingsIcon size={16} />} label="Settings" />
         </div>

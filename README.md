@@ -40,6 +40,8 @@ GOOGLE_CLIENT_SECRET=...
 GOOGLE_REDIRECT_URI=http://localhost:3000/api/auth/google/callback
 WHATSAPP_VERIFY_TOKEN=...    # to receive WhatsApp messages: your webhook verify token
 WHATSAPP_APP_SECRET=...      # and Meta's App secret (App settings → Basic), which signs each message
+                             # Talk to Aura on WhatsApp: set your number in Settings → Integrations → WhatsApp;
+                             # your texts and voice notes are answered there (voice notes need OPENAI_API_KEY)
 AURA_VAPID_PUBLIC_KEY=...    # optional: Web Push keys (generated and stored on first use otherwise)
 AURA_VAPID_PRIVATE_KEY=...
 ```

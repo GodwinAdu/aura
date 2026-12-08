@@ -69,6 +69,10 @@ export const DEFAULT_SETTINGS = {
   // WhatsApp permissions
   whatsapp_read: true,
   whatsapp_send: false,
+  // Talk to Aura on WhatsApp: the user's own number (digits with country code), and whether what
+  // Aura sends on its own (check-ins, briefings, reminders) goes there too
+  whatsappNumber: '',
+  whatsappMirror: true,
   // Schedule
   timezone: 'Africa/Accra',
   morningBriefing: '07:00',

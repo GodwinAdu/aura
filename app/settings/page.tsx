@@ -322,6 +322,10 @@ function IntegrationsTab({ s, u, google }: { s: Record<string, any>; u: (k: stri
           <CapRow label="Read messages" desc="View incoming messages and contacts" on={s.whatsapp_read} auto={false} onOn={()=>u('whatsapp_read',!s.whatsapp_read)} onAuto={null} />
           <CapRow label="Send messages" desc="Send texts, media, and templates" on={s.whatsapp_send} auto={false} onOn={()=>u('whatsapp_send',!s.whatsapp_send)} onAuto={null} risk />
         </CapabilityGroup>
+        <CapabilityGroup title="Talk to Aura on WhatsApp">
+          <WhatsAppNumber value={String(s.whatsappNumber ?? '')} onSave={v => u('whatsappNumber', v)} />
+          <CapRow label="Send Aura's messages here too" desc="Check-ins, briefings and reminders also arrive on WhatsApp (for 24 hours after your last message there: WhatsApp's rule)" on={s.whatsappMirror !== false} auto={false} onOn={()=>u('whatsappMirror', s.whatsappMirror === false)} onAuto={null} />
+        </CapabilityGroup>
       </IntegrationCard>
 
       {/* Coming soon */}
@@ -543,6 +547,39 @@ function NumberInput({ value, onChange }: { value: number; onChange: (v: number)
         focus:outline-none focus:border-violet-500/50
       "
     />
+  );
+}
+
+/** The user's own WhatsApp number: messages from it are answered by Aura. Saved when the field loses focus */
+function WhatsAppNumber({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const save = () => {
+    const digits = draft.replace(/\D/g, '').replace(/^00/, '');
+    if (digits !== value) onSave(digits);
+    setDraft(digits);
+  };
+  return (
+    <div className="py-3">
+      <p className="text-sm font-medium">Your WhatsApp number</p>
+      <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-2">
+        With country code. Messages and voice notes from this number go to Aura; nobody else&apos;s do.
+      </p>
+      <input
+        type="tel"
+        inputMode="tel"
+        value={draft}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        placeholder="233 24 123 4567"
+        className="
+          w-full max-w-xs px-3 py-2 text-sm rounded-lg
+          border border-[var(--border)] bg-[var(--muted)]/30
+          focus:outline-none focus:border-violet-500/50
+        "
+      />
+    </div>
   );
 }
 

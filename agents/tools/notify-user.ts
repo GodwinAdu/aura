@@ -4,6 +4,7 @@ import { addNotification, addPushNotification } from '../../lib/notifications';
 import { triggerSettingOff } from '../../lib/trigger-gates';
 import { sendPush } from '../../lib/push';
 import { draftMarker, markAnnounced, unannouncedDrafts } from '../../lib/drafts';
+import { mirrorToWhatsApp } from '../../lib/whatsapp';
 
 export default defineTool({
   name: 'notify-user',
@@ -62,7 +63,10 @@ export default defineTool({
       await addNotification({ title: text.slice(0, 60), message: text, priority: level, trigger: ctx.trigger || 'agent' });
     }
     let devices = 0;
+    let onWhatsApp = false;
     if (alert) {
+      // 3. On WhatsApp too, when the user talks to Aura there
+      onWhatsApp = await mirrorToWhatsApp(content);
       await addPushNotification({
         title: text.slice(0, 60),
         message: text,
@@ -78,7 +82,7 @@ export default defineTool({
 
     return {
       notified: inChat || alert,
-      deliveredTo: [inChat && 'chat', alert && 'push'].filter(Boolean).join('+') || 'notifications',
+      deliveredTo: [inChat && 'chat', alert && 'push', onWhatsApp && 'whatsapp'].filter(Boolean).join('+') || 'notifications',
       ...(devices > 0 && { devices }),
       ...(quiet && { note: 'Quiet hours: no alert was sent; the message is waiting in chat.' }),
       priority: level,

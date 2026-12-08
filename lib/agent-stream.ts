@@ -16,6 +16,8 @@ export interface AgentStreamResult {
 export async function readAgentStream(
   body: ReadableStream<Uint8Array>,
   onText: (textSoFar: string) => void,
+  /** What Aura is doing while a tool runs ("Checking your inbox…"); '' when text resumes */
+  onStatus?: (status: string) => void,
 ): Promise<AgentStreamResult> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -29,12 +31,17 @@ export async function readAgentStream(
     if (!data || data === '[DONE]') return;
     try {
       const parsed = JSON.parse(data);
+      if (typeof parsed?.status === 'string') {
+        onStatus?.(parsed.status);
+        return;
+      }
       if (parsed?.error) {
         error = typeof parsed.error === 'string' ? parsed.error : JSON.stringify(parsed.error);
         return;
       }
       const piece = parsed?.choices?.[0]?.delta?.content ?? parsed?.content;
       if (typeof piece === 'string' && piece) {
+        onStatus?.('');
         text += piece;
         onText(text);
       }

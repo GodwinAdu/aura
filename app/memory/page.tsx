@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { CATEGORIES, type CategoryId } from '@/lib/memory-categories';
 import { ArrowLeftIcon, BrainIcon } from '../components/icons';
 import { Card, Button, Badge, Modal, Skeleton, EmptyState } from '../components/ui';
+import { DayJournal } from './day-journal';
 
 interface Entry {
   id: string;
@@ -149,6 +150,9 @@ export default function MemoryPage() {
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-4 scrollbar-thin">
         <div className="max-w-2xl mx-auto space-y-5">
+          {/* What they shared about their day (hidden while searching memories) */}
+          {!search && <DayJournal />}
+
           {/* Cleanup banner */}
           {(data?.cleanup?.junk ?? 0) + (data?.cleanup?.duplicates ?? 0) > 0 && (
             <Card variant="gradient" className="p-4 animate-slide-down">

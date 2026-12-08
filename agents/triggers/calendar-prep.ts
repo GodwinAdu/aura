@@ -1,14 +1,11 @@
-import { defineTrigger } from '@kernova/framework';
-import { gate } from '../../lib/trigger-gates';
+import { auraTrigger } from '../../lib/aura-trigger';
 
-export default defineTrigger({
+export default auraTrigger({
   name: 'calendar-prep',
   description: 'A heads-up before each upcoming event, with context about the people and topic',
   // The calendar is checked every 15 minutes without the model (counted across restarts); the agent
   // only runs for events it hasn't prepared the user for yet, starting within 90 minutes
-  event: '* * * * *',
-  agent: 'autopilot',
-  when: gate({ trigger: 'calendar-prep', everyMinutes: 15, autonomy: true, upcomingWithinMinutes: 90, quiet: true }),
+  gate: { everyMinutes: 15, autonomy: true, upcomingWithinMinutes: 90, quiet: true },
   goal: `An event is coming up soon. Give the user a useful heads-up.
 
 1. companion-context with focus "people they meet, projects, meetings".

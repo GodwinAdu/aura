@@ -1,13 +1,10 @@
-import { defineTrigger } from '@kernova/framework';
-import { gate } from '../../lib/trigger-gates';
+import { auraTrigger } from '../../lib/aura-trigger';
 
-export default defineTrigger({
+export default auraTrigger({
   name: 'email-digest',
   description: 'Every 6 hours, when there was new mail: a short digest of what still needs the user',
   // Checked every minute; the gate runs it every 6 hours (counted across restarts)
-  event: '* * * * *',
-  agent: 'autopilot',
-  when: gate({ trigger: 'email-digest', everyMinutes: 360, autonomy: true, newMail: true, quiet: true }),
+  gate: { everyMinutes: 360, autonomy: true, newMail: true, quiet: true },
   goal: `Write a short email digest of the last 6 hours.
 
 1. companion-context with focus "people they work with, current projects".

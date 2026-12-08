@@ -1,13 +1,10 @@
-import { defineTrigger } from '@kernova/framework';
-import { gate } from '../../lib/trigger-gates';
+import { auraTrigger } from '../../lib/aura-trigger';
 
-export default defineTrigger({
+export default auraTrigger({
   name: 'smart-scheduler',
   description: 'Every 2 hours: optimize calendar, suggest focus blocks, prevent overbooking, prep for meetings',
   // Checked every minute; the gate runs it every 2 hours (counted across restarts)
-  event: '* * * * *',
-  agent: 'autopilot',
-  when: gate({ trigger: 'smart-scheduler', everyMinutes: 120, quiet: true, google: true }),
+  gate: { everyMinutes: 120, quiet: true, google: true },
   goal: `Proactively manage the user's time like an executive assistant.
 
 1. companion-context with focus "work schedule, meeting preferences, focus time needs, energy patterns, important deadlines".

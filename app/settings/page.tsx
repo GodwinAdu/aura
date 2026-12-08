@@ -335,7 +335,7 @@ function ScheduleTab({ s, u }: { s: Record<string, any>; u: (k: string, v: any) 
     <>
       <SettingsCard title="Schedule" description="When Aura is active and sends messages">
         <SettingsRow label="Timezone">
-          <Select value={s.timezone} options={[['Africa/Accra','Africa/Accra (GMT)'],['America/New_York','US Eastern'],['Europe/London','London'],['Asia/Tokyo','Tokyo']]} onChange={v=>u('timezone',v)} />
+          <Select value={s.timezone} options={timeZoneOptions(s.timezone)} onChange={v=>u('timezone',v)} />
         </SettingsRow>
         <SettingsRow label="Morning briefing">
           <TimeInput value={s.morningBriefing} onChange={v=>u('morningBriefing',v)} />
@@ -343,6 +343,44 @@ function ScheduleTab({ s, u }: { s: Record<string, any>; u: (k: string, v: any) 
         <SettingsRow label="Evening check-in">
           <TimeInput value={s.eveningCheckin} onChange={v=>u('eveningCheckin',v)} />
         </SettingsRow>
+      </SettingsCard>
+
+      <SettingsCard title="Check-ins through the day" description="At each of these times Aura asks one gentle question about the part of your day you haven't told it about yet, and keeps what you share in your day journal (Memory page). It skips a check-in when you've just been chatting and during quiet hours, and waits for you after two unanswered ones.">
+        <SettingsRow label="Ask about my day">
+          <Toggle checked={s.dayCheckinsEnabled !== false} onChange={v=>u('dayCheckinsEnabled',v)} />
+        </SettingsRow>
+        {s.dayCheckinsEnabled !== false && (() => {
+          const times = checkinTimes(s.dayCheckinTimes);
+          const save = (next: string[]) => u('dayCheckinTimes', next.filter(Boolean).sort().join(', '));
+          return (
+            <>
+              {times.map((time, i) => (
+                <SettingsRow key={`${i}-${time}`} label={`Check-in ${i + 1}`}>
+                  <div className="flex items-center gap-2">
+                    <TimeInput value={time} onChange={v => save(times.map((t, j) => (j === i ? v : t)))} />
+                    <button
+                      onClick={() => save(times.filter((_, j) => j !== i))}
+                      className="px-2 py-1 rounded-lg text-xs text-[var(--muted-foreground)] hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                      aria-label="Remove this check-in"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </SettingsRow>
+              ))}
+              {times.length < 8 && (
+                <SettingsRow label="">
+                  <button
+                    onClick={() => save([...times, nextCheckinTime(times)])}
+                    className="px-3 py-1.5 rounded-lg text-xs text-violet-400 hover:bg-violet-500/10 transition-colors"
+                  >
+                    + Add a check-in
+                  </button>
+                </SettingsRow>
+              )}
+            </>
+          );
+        })()}
       </SettingsCard>
 
       <SettingsCard title="Quiet Mode" description="No proactive messages during these hours">
@@ -501,6 +539,29 @@ function NumberInput({ value, onChange }: { value: number; onChange: (v: number)
       "
     />
   );
+}
+
+/** The day check-in times from the saved "HH:MM, HH:MM, ...", in order */
+function checkinTimes(value: unknown): string[] {
+  return String(value ?? '').split(/[,\s]+/).filter(t => /^\d{1,2}:\d{2}$/.test(t)).map(t => t.padStart(5, '0')).sort().slice(0, 8);
+}
+
+/** A sensible time for a new check-in: 2 hours after the last one (capped at 21:00), or 10:00 */
+function nextCheckinTime(times: string[]): string {
+  const last = times.at(-1);
+  if (!last) return '10:00';
+  const [h, m] = last.split(':').map(Number);
+  const next = Math.min(21, h + 2);
+  return `${String(next).padStart(2, '0')}:${String(next === 21 ? 0 : m).padStart(2, '0')}`;
+}
+
+/** Every time zone the browser knows, with the current one first if it's unusual */
+function timeZoneOptions(current: string): [string, string][] {
+  const zones: string[] = typeof Intl.supportedValuesOf === 'function'
+    ? Intl.supportedValuesOf('timeZone')
+    : ['Africa/Accra', 'Africa/Lagos', 'Europe/London', 'America/New_York', 'Asia/Tokyo'];
+  const list = current && !zones.includes(current) ? [current, ...zones] : zones;
+  return list.map(z => [z, z.replace(/_/g, ' ')]);
 }
 
 function TimeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {

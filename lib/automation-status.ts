@@ -43,6 +43,8 @@ const KNOWN: Record<string, { label: string; about: string; icon: string }> = {
   'scheduled-sender': { label: 'Scheduled messages', about: 'Sends the messages you scheduled', icon: '📨' },
   'reminders': { label: 'Reminders', about: 'A message and a phone notification at the time you asked', icon: '⏰' },
   'memory-keeper': { label: 'Learning about you', about: 'Saves lasting facts from your chats to Memory', icon: '🧠' },
+  'day-check-in': { label: 'Check-ins through the day', about: 'One gentle question about your day, so you can share what is going on', icon: '💛' },
+  'task-runner': { label: 'Background tasks', about: 'Works on the tasks you hand Aura and messages you the result', icon: '🧵' },
   'inbox-catchup': { label: 'Inbox catch-up', about: 'Reads your unread email when you ask, then sends one summary', icon: '📥' },
 };
 
@@ -110,11 +112,17 @@ export function describeAutomation(
     schedule = 'Whenever a reminder is due';
   } else if (options.inboxCatchUp) {
     schedule = 'When you ask Aura to go through your inbox';
+  } else if (options.dailyAtEach) {
+    const times = String(settings[options.dailyAtEach] ?? '').split(/[,\s]+/).filter(t => !Number.isNaN(minutesOf(t)));
+    schedule = times.length ? `Daily at ${times.join(', ')}` : 'No times set';
+  } else if (options.runTasks) {
+    schedule = 'Whenever a task you gave Aura is due';
   } else {
     schedule = 'Every minute';
   }
   if (options.newMail) schedule += ', when there\'s new email';
   if (options.learnFromChats) schedule += ', when you\'ve written something new';
+  if (options.unlessChattedWithinMinutes) schedule += ', unless you\'ve just been chatting';
   if (options.upcomingWithinMinutes !== undefined) schedule += `, for events in the next ${formatMinutes(options.upcomingWithinMinutes)}`;
 
   const info: AutomationInfo = {

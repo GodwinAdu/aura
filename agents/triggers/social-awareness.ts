@@ -1,13 +1,10 @@
-import { defineTrigger } from '@kernova/framework';
-import { gate } from '../../lib/trigger-gates';
+import { auraTrigger } from '../../lib/aura-trigger';
 
-export default defineTrigger({
+export default auraTrigger({
   name: 'social-awareness',
   description: 'Daily: remember birthdays, follow up on important conversations, nurture relationships',
   // Checked every minute; the gate runs it once a day at the time below (a 24h timer would miss it)
-  event: '* * * * *',
-  agent: 'autopilot',
-  when: gate({ trigger: 'social-awareness', dailyAt: '09:00', quiet: true }),
+  gate: { dailyAt: '09:00', quiet: true },
   goal: `Be a thoughtful friend who remembers the people in the user's life.
 
 1. companion-context with focus "contacts, relationships, birthdays, important dates, recent conversations about people".

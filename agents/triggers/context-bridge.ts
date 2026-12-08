@@ -1,13 +1,10 @@
-import { defineTrigger } from '@kernova/framework';
-import { gate } from '../../lib/trigger-gates';
+import { auraTrigger } from '../../lib/aura-trigger';
 
-export default defineTrigger({
+export default auraTrigger({
   name: 'context-bridge',
   description: 'Every hour: connect dots across email, calendar, tasks, and conversations to surface relevant context',
   // Checked every minute; the gate runs it every hour (counted across restarts)
-  event: '* * * * *',
-  agent: 'autopilot',
-  when: gate({ trigger: 'context-bridge', everyMinutes: 60, quiet: true }),
+  gate: { everyMinutes: 60, quiet: true },
   goal: `Connect information across all sources to provide timely, relevant context.
 
 1. companion-context with focus "current projects, ongoing conversations, waiting for responses, upcoming commitments".

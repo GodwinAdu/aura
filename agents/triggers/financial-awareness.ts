@@ -1,13 +1,10 @@
-import { defineTrigger } from '@kernova/framework';
-import { gate } from '../../lib/trigger-gates';
+import { auraTrigger } from '../../lib/aura-trigger';
 
-export default defineTrigger({
+export default auraTrigger({
   name: 'financial-awareness',
   description: 'Daily: track spending from receipts, spot unusual charges, remind about bills',
   // Checked every minute; the gate runs it once a day at the time below (a 24h timer would miss it)
-  event: '* * * * *',
-  agent: 'autopilot',
-  when: gate({ trigger: 'financial-awareness', dailyAt: '20:00', quiet: true, autonomy: true, google: true }),
+  gate: { dailyAt: '20:00', quiet: true, autonomy: true, google: true },
   goal: `Help the user stay on top of their finances by watching their email for financial signals.
 
 1. companion-context with focus "budget, spending goals, bills, subscriptions, financial concerns".

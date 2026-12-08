@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { ArrowLeftIcon, ActivityIcon, ChevronDownIcon } from '../components/icons';
 import { Card, Badge, Skeleton, EmptyState, Progress } from '../components/ui';
+import { ApprovalsList } from '../approval-card';
 
 interface LoopTrace {
   id: string;
@@ -103,6 +104,9 @@ export default function ActivityPage() {
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-4 scrollbar-thin">
         <div className="max-w-2xl mx-auto space-y-6">
+
+          {/* Steps waiting for the user's OK */}
+          <ApprovalsList />
 
           {/* What Aura does on its own */}
           {autoData && <AutomationsSection data={autoData} />}

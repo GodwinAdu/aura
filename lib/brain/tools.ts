@@ -69,6 +69,8 @@ import weather from '../../agents/tools/weather';
 import webSearch from '../../agents/tools/web-search';
 import whatsapp from '../../agents/tools/whatsapp';
 import youtubeMusic from '../../agents/tools/youtube-music';
+import approvals from '../../agents/tools/approvals';
+import { describeCall, queueApproval } from '../approvals';
 
 export interface AuraTool {
   name: string;
@@ -84,7 +86,7 @@ const ALL: AuraTool[] = [
   manageContacts, manageDocuments, manageGoals, manageRules, manageSettings, moodJournal, news, notifyUser, notion,
   photos, plaid, saveNote, scheduledMessages, scripture, searchNotes, sendEmail, setReminder, slack, smartSummary,
   spotify, temporalIntelligence, timeZone, todoist, trackHabit, twilio, voiceMemo, weather, webSearch, whatsapp,
-  youtubeMusic,
+  youtubeMusic, approvals,
 ] as AuraTool[];
 
 const BY_NAME = new Map(ALL.map(t => [t.name, t]));
@@ -92,7 +94,7 @@ const BY_NAME = new Map(ALL.map(t => [t.name, t]));
 /** Always offered: what a caring personal assistant reaches for in almost any conversation */
 export const CORE_TOOLS = [
   'save-note', 'search-notes', 'manage-rules', 'day-log', 'set-reminder', 'background-task',
-  'google-calendar', 'gmail', 'web-search', 'weather', 'calculate', 'time-zone', 'manage-settings',
+  'google-calendar', 'gmail', 'web-search', 'weather', 'calculate', 'time-zone', 'manage-settings', 'approvals',
 ];
 
 /** Groups the model can load, and the words in a request that load them up front */
@@ -247,8 +249,9 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
   if (!tool) return { error: `There is no tool called "${name}".` };
   const prepared = prepareArguments(tool.parameters as any, args);
   if (!prepared.ok) return { error: prepared.error };
+  let result: unknown;
   try {
-    return await tool.execute(prepared.params, {
+    result = await tool.execute(prepared.params, {
       env: process.env,
       autonomous: ctx.autonomous,
       trigger: ctx.trigger,
@@ -257,6 +260,24 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
   } catch (err) {
     return { error: `${name} failed: ${(err as Error).message}` };
   }
+
+  // Working on its own, Aura may not do this step without the user's OK: save it for them to approve
+  const blocked = result as { askFirst?: boolean; label?: string; error?: string } | null;
+  if (ctx.autonomous && blocked?.askFirst) {
+    const approval = await queueApproval({
+      tool: name,
+      args: prepared.params as Record<string, unknown>,
+      summary: describeCall(blocked.label ?? '', name, prepared.params as Record<string, unknown>),
+      reason: blocked.error ?? '',
+      source: ctx.trigger ?? 'background',
+    });
+    return {
+      done: false,
+      waitingForApproval: approval.id,
+      note: 'Saved for the user to approve. Tell them briefly what you want to do and why; your message shows Approve / Skip buttons for it. Don\'t ask them to change settings.',
+    };
+  }
+  return result;
 }
 
 /** For the status line the user sees while a tool runs ("Checking your calendar…") */
@@ -276,6 +297,7 @@ export function statusFor(name: string, args: Record<string, unknown>): string {
     case 'set-reminder': return 'Setting your reminder…';
     case 'draft-reply': case 'draft-message': return 'Writing a draft…';
     case 'background-task': return 'Setting that up…';
+    case 'approvals': return action === 'approve' ? 'Doing what you approved…' : 'Checking what is waiting for you…';
     case LOAD_TOOLS: return 'Getting the right tools…';
     default: return 'Working on it…';
   }

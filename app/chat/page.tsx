@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { PushPrompt } from '../push-prompt';
 import { DraftCard } from '../draft-card';
-import { parseDraftMarkers } from '@/lib/draft-markers';
+import { parseApprovalMarkers, parseDraftMarkers } from '@/lib/draft-markers';
+import { ApprovalCard } from '../approval-card';
 import { Composer } from './composer';
 import { Markdown } from '../components/markdown';
 import { readAgentStream, replyErrorMessage } from '@/lib/agent-stream';
@@ -1241,9 +1242,12 @@ function MessageBubble({
   onCopy, onDelete, onEdit, onRegenerate, onFeedback, onPin, onShare, onSpeak,
   contextMenuOpen, onContextMenuToggle, searchQuery
 }: MessageBubbleProps) {
-  const { text, draftIds } = message.role === 'assistant' 
-    ? parseDraftMarkers(message.content) 
+  const { text: withoutDrafts, draftIds } = message.role === 'assistant'
+    ? parseDraftMarkers(message.content)
     : { text: message.content, draftIds: [] as string[] };
+  const { text, approvalIds } = message.role === 'assistant'
+    ? parseApprovalMarkers(withoutDrafts)
+    : { text: withoutDrafts, approvalIds: [] as string[] };
 
   const timeDisplay = message.createdAt ? formatMessageTime(message.createdAt) : null;
 
@@ -1344,6 +1348,7 @@ function MessageBubble({
           </div>
         )}
         {draftIds.map(id => <DraftCard key={id} id={id} />)}
+        {approvalIds.map(id => <ApprovalCard key={id} id={id} />)}
         
         {/* Message Actions */}
         <div className="flex items-center gap-1 mt-1.5 ml-1">

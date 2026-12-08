@@ -5,6 +5,7 @@ import { triggerSettingOff } from '../../lib/trigger-gates';
 import { sendPush } from '../../lib/push';
 import { draftMarker, markAnnounced, unannouncedDrafts } from '../../lib/drafts';
 import { mirrorToWhatsApp } from '../../lib/whatsapp';
+import { markApprovalsAnnounced, unannouncedApprovals, withApprovalCards, withApprovalList } from '../../lib/approvals';
 
 export default defineTool({
   name: 'notify-user',
@@ -34,9 +35,11 @@ export default defineTool({
 
     ctx.log(`🔔 Notify: [${level}] ${text.slice(0, 50)}...`);
 
-    // Reply drafts prepared in this run show as cards under the message
+    // Reply drafts prepared in this run show as cards under the message, and so do steps waiting
+    // for the user's OK
     const drafts = await unannouncedDrafts();
-    const content = drafts.length > 0 ? `${text}\n\n${drafts.map(d => draftMarker(d.id)).join('\n')}` : text;
+    const waiting = await unannouncedApprovals();
+    const content = withApprovalCards(drafts.length > 0 ? `${text}\n\n${drafts.map(d => draftMarker(d.id)).join('\n')}` : text, waiting);
 
     // 1. The message goes into the main chat, like a text from Aura
     let inChat = false;
@@ -53,7 +56,10 @@ export default defineTool({
       ctx.log(`⚠️ Could not add the message to chat: ${(err as Error).message}`);
     }
     // Drafts stay waiting (for the next message) if this one didn't reach the chat
-    if (inChat) await markAnnounced(drafts.map(d => d.id));
+    if (inChat) {
+      await markAnnounced(drafts.map(d => d.id));
+      await markApprovalsAnnounced(waiting.map(a => a.id));
+    }
 
     // 2. In-app notification and push alert, unless the user turned them off. During quiet
     //    hours only urgent messages alert; the rest wait in chat
@@ -66,7 +72,7 @@ export default defineTool({
     let onWhatsApp = false;
     if (alert) {
       // 3. On WhatsApp too, when the user talks to Aura there
-      onWhatsApp = await mirrorToWhatsApp(content);
+      onWhatsApp = await mirrorToWhatsApp(withApprovalList(content, waiting));
       await addPushNotification({
         title: text.slice(0, 60),
         message: text,

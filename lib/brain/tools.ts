@@ -263,7 +263,9 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
 export function statusFor(name: string, args: Record<string, unknown>): string {
   const action = String(args.action ?? '');
   switch (name) {
-    case 'gmail': case 'inbox': return action === 'send' || action === 'reply' ? 'Sending your email…' : 'Checking your inbox…';
+    case 'gmail': case 'inbox':
+      if (/delete|trash|Matching/i.test(action)) return 'Cleaning up your inbox…';
+      return action === 'send' || action === 'reply' ? 'Sending your email…' : 'Checking your inbox…';
     case 'google-calendar': case 'manage-calendar': return action === 'create' ? 'Adding it to your calendar…' : 'Looking at your calendar…';
     case 'web-search': case 'news': return 'Looking that up…';
     case 'weather': return 'Checking the weather…';

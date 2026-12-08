@@ -259,6 +259,11 @@ function IntegrationsTab({ s, u, google }: { s: Record<string, any>; u: (k: stri
               <CapRow label="Send & reply emails" desc="Send new emails and replies" on={s.google_sendEmail} auto={s.google_autoSendEmail} onOn={()=>u('google_sendEmail',!s.google_sendEmail)} onAuto={()=>u('google_autoSendEmail',!s.google_autoSendEmail)} risk />
               <CapRow label="Archive & organize" desc="Archive, star, label, mark read/unread" on={s.google_archiveEmail} auto={s.google_autoArchive} onOn={()=>u('google_archiveEmail',!s.google_archiveEmail)} onAuto={()=>u('google_autoArchive',!s.google_autoArchive)} />
               <CapRow label="Delete emails" desc="Trash, permanently delete" on={s.google_deleteEmail} auto={s.google_autoDeleteEmail} onOn={()=>u('google_deleteEmail',!s.google_deleteEmail)} onAuto={()=>u('google_autoDeleteEmail',!s.google_autoDeleteEmail)} risk />
+              {s.google_deleteEmail && !google?.features?.includes('fullMail') && (
+                <p className="text-[10px] text-amber-500 -mt-1 mb-1">
+                  Deleting moves email to Trash. To delete permanently, Google needs full Gmail access. <a href="/api/auth/google?add=fullMail" className="underline font-medium">Allow in Google</a>
+                </p>
+              )}
             </CapabilityGroup>
             <CapabilityGroup title="📅 Calendar">
               <CapRow label="Read calendar" desc="View schedule and events" on={s.google_readCalendar} auto={false} onOn={()=>u('google_readCalendar',!s.google_readCalendar)} onAuto={null} />

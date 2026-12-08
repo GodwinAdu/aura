@@ -290,6 +290,9 @@ export function statusFor(name: string, args: Record<string, unknown>): string {
     case 'google-calendar': case 'manage-calendar': return action === 'create' ? 'Adding it to your calendar…' : 'Looking at your calendar…';
     case 'web-search': case 'news': return 'Looking that up…';
     case 'weather': return 'Checking the weather…';
+    case 'time-zone': return 'Checking the time…';
+    case 'notify-user': return 'Sending you a message…';
+    case 'manage-contacts': return 'Thinking about your people…';
     case 'calculate': return 'Doing the math…';
     case 'save-note': return 'Remembering that…';
     case 'search-notes': return 'Thinking back…';

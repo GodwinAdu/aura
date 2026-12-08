@@ -7,12 +7,13 @@ import { PushPrompt } from '../push-prompt';
 import { DraftCard } from '../draft-card';
 import { parseApprovalMarkers, parseDraftMarkers } from '@/lib/draft-markers';
 import { ApprovalCard } from '../approval-card';
+import { speak, stopSpeaking as stopVoice, useHandsFree, type HandsFreePhase } from './voice';
 import { Composer } from './composer';
 import { Markdown } from '../components/markdown';
 import { readAgentStream, replyErrorMessage } from '@/lib/agent-stream';
 import { 
   AuraLogo, AuraLogoSmall, PlusIcon, SendIcon, BrainIcon, ActivityIcon, SparklesIcon, SettingsIcon, 
-  BellIcon, MicIcon, MicOffIcon, CopyIcon, RefreshIcon, EditIcon, TrashIcon, 
+  BellIcon, MicIcon, MicOffIcon, VolumeIcon, CopyIcon, RefreshIcon, EditIcon, TrashIcon, 
   ThumbsUpIcon, ThumbsDownIcon, PaperclipIcon, SearchIcon, ShareIcon, PinIcon, 
   DownloadIcon, MoreHorizontalIcon, StopIcon, ForwardIcon, CheckIcon, XIcon,
   ScheduleIcon
@@ -156,25 +157,15 @@ export default function ChatPage() {
   }, [isRecording]);
 
   // ─── Text-to-Speech ──────────────────────────────────
+  // Aura's natural voice (/api/speak), or the browser's own when that isn't set up
   const speakMessage = useCallback((text: string) => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 1;
-      utterance.pitch = 1;
-      utterance.onstart = () => setIsSpeaking(true);
-      utterance.onend = () => setIsSpeaking(false);
-      window.speechSynthesis.speak(utterance);
-    } else {
-      showToast('Speech synthesis not supported', 'error');
-    }
-  }, [showToast]);
+    setIsSpeaking(true);
+    speak(text).finally(() => setIsSpeaking(false));
+  }, []);
 
   const stopSpeaking = useCallback(() => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-    }
+    stopVoice();
+    setIsSpeaking(false);
   }, []);
 
   // ─── File Attachments ────────────────────────────────
@@ -565,13 +556,17 @@ export default function ChatPage() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages.length, streamingContent]);
 
-  const sendMessage = useCallback(async () => {
-    if ((!input.trim() && attachments.length === 0) || isLoading) return;
-    
+  /** Sends what's in the message box, or `spoken` (hands-free); resolves with Aura's reply */
+  const sendMessage = useCallback(async (spoken?: string): Promise<string> => {
+    const typed = typeof spoken !== 'string';
+    const text = typed ? input.trim() : spoken.trim();
+    const files = typed ? attachments : [];
+    if ((!text && files.length === 0) || busyRef.current) return '';
+
     // Include attachment descriptions in the message for the AI
-    let messageContent = input.trim();
-    if (attachments.length > 0) {
-      const attachmentDescriptions = attachments.map(a => `[Attached: ${a.name} (${a.type})]`).join(' ');
+    let messageContent = text;
+    if (files.length > 0) {
+      const attachmentDescriptions = files.map(a => `[Attached: ${a.name} (${a.type})]`).join(' ');
       messageContent = messageContent 
         ? `${messageContent}\n\n${attachmentDescriptions}`
         : attachmentDescriptions;
@@ -580,14 +575,18 @@ export default function ChatPage() {
     const userMsg: Message = { 
       id: `u_${Date.now()}`, 
       role: 'user', 
-      content: input.trim(), // Keep original for display
+      content: text, // Keep original for display
       createdAt: new Date().toISOString(),
-      attachments: attachments.length > 0 ? [...attachments] : undefined,
+      attachments: files.length > 0 ? [...files] : undefined,
     };
     setMessages(prev => [...prev, userMsg]);
-    setInput('');
-    setAttachments([]);
+    if (typed) {
+      setInput('');
+      setAttachments([]);
+    }
+    busyRef.current = true;
     setIsLoading(true);
+    let reply = '';
     setStreamingContent('');
 
     try {
@@ -608,6 +607,7 @@ export default function ChatPage() {
 
         // A failed reply shows why, instead of leaving the chat with no answer
         const replyText = fullContent || (streamError ? replyErrorMessage(streamError) : '');
+        reply = replyText;
         if (replyText) {
           setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: replyText, createdAt: new Date().toISOString() }]);
         }
@@ -616,6 +616,7 @@ export default function ChatPage() {
       } else {
         const data = res.ok ? await res.json() : null;
         if (data?.content) {
+          reply = data.content;
           setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: data.content, createdAt: new Date().toISOString() }]);
         } else {
           const fallback = await fetch('/api/agents/assistant', {
@@ -625,6 +626,7 @@ export default function ChatPage() {
           });
           if (fallback.ok) {
             const fb = await fallback.json();
+            reply = fb.content || '';
             setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: fb.content || '', createdAt: new Date().toISOString() }]);
           }
         }
@@ -633,7 +635,7 @@ export default function ChatPage() {
     } catch (err) {
       // Don't show error if user aborted
       if (err instanceof Error && err.name === 'AbortError') {
-        return;
+        return '';
       }
       setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: "I can't reach my server right now. Is Aura running (`kernova dev`)?", createdAt: new Date().toISOString() }]);
     } finally {
@@ -641,9 +643,13 @@ export default function ChatPage() {
       setStreamingContent('');
       setAgentStatus('');
       abortControllerRef.current = null;
-      inputRef.current?.focus();
+      if (typed) inputRef.current?.focus();
     }
-  }, [input, attachments, isLoading, currentThread, refetchThreads]);
+    return reply;
+  }, [input, attachments, currentThread, refetchThreads]);
+
+  // Hands-free: listen, send what was said, read the reply aloud, listen again
+  const handsFree = useHandsFree(sendMessage, useCallback((message: string) => showToast(message, 'error'), [showToast]));
 
   const stopGeneration = useCallback(() => {
     if (abortControllerRef.current) {
@@ -1029,6 +1035,9 @@ export default function ChatPage() {
               </div>
             )}
 
+            {/* Hands-free conversation */}
+            {handsFree.phase !== 'off' && <HandsFreeBar phase={handsFree.phase} onStop={handsFree.stop} />}
+
             {/* Voice Recording Indicator */}
             {isRecording && (
               <div className="flex items-center justify-between mb-3">
@@ -1053,7 +1062,7 @@ export default function ChatPage() {
               ref={inputRef}
               value={input}
               onChange={setInput}
-              onSend={sendMessage}
+              onSend={() => { void sendMessage(); }}
               busy={isLoading}
               onStop={stopGeneration}
               disabled={isRecording}
@@ -1074,6 +1083,14 @@ export default function ChatPage() {
                     onClick={isRecording ? stopRecording : startRecording}
                     variant="muted"
                     className={isRecording ? 'text-red-500 voice-pulse' : ''}
+                  />
+                  <IconButton
+                    icon={<VolumeIcon size={18} />}
+                    label={handsFree.phase === 'off' ? 'Talk hands-free' : 'Stop hands-free'}
+                    onClick={handsFree.phase === 'off' ? () => { void handsFree.start(); } : handsFree.stop}
+                    variant="muted"
+                    disabled={isRecording}
+                    className={handsFree.phase !== 'off' ? 'text-violet-500 voice-pulse' : ''}
                   />
                   <IconButton
                     icon={<ScheduleIcon size={18} />}
@@ -1422,6 +1439,24 @@ function ThinkingIndicator({ status }: { status?: string }) {
       <TypingIndicator />
       <span>{label}</span>
       {seconds >= 2 && <span className="tabular-nums text-[11px] opacity-70">{seconds}s</span>}
+    </div>
+  );
+}
+
+const HANDS_FREE_LABEL: Record<Exclude<HandsFreePhase, 'off'>, string> = {
+  listening: "Listening… just talk, and pause when you're done",
+  thinking: 'Thinking…',
+  speaking: 'Speaking…',
+};
+
+function HandsFreeBar({ phase, onStop }: { phase: Exclude<HandsFreePhase, 'off'>; onStop: () => void }) {
+  return (
+    <div role="status" className="flex items-center justify-between gap-3 mb-3 px-3 py-2 rounded-xl border border-violet-500/30 bg-violet-500/10">
+      <span className="flex items-center gap-2 text-xs">
+        <span className={`w-2 h-2 rounded-full bg-violet-500 ${phase === 'thinking' ? 'animate-pulse' : 'voice-pulse'}`} />
+        {HANDS_FREE_LABEL[phase]}
+      </span>
+      <Button onClick={onStop} variant="secondary" size="sm">End</Button>
     </div>
   );
 }

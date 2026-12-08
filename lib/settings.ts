@@ -75,7 +75,7 @@ export const DEFAULT_SETTINGS = {
   eveningCheckin: '21:00',
   // Gentle questions through the day so the user can share what's going on (day journal)
   dayCheckinsEnabled: true,
-  dayCheckinTimes: '10:30, 13:30, 17:00',
+  dayCheckinTimes: '09:30, 12:00, 14:30, 17:00, 19:00',
   quietModeEnabled: false,
   quietModeStart: '23:00',
   quietModeEnd: '07:00',

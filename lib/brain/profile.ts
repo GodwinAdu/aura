@@ -10,7 +10,7 @@
 import { getSettings, localParts, type Settings } from '../settings';
 import { categoryOf, visibleMemories, type MemoryWithMeta } from '../memory-categories';
 import { isRule, rankMemories } from '../memory-rank';
-import { dayEntries, formatEntries, pendingFollowUps } from '../day-log';
+import { dayEntries, formatEntries, pendingFollowUps, uncoveredParts } from '../day-log';
 import { notConnectedNote } from '../integrations';
 
 const BACKEND = () => process.env.KERNOVA_URL || 'http://127.0.0.1:4555';
@@ -89,6 +89,8 @@ export async function buildProfile(topic: string, toolNames: string[] = []): Pro
     `YOUR STANDING RULES (follow every time)\n${rules.length ? rules.map(r => `• ${r}`).join('\n') : '(none yet)'}`,
     `THEIR DAY SO FAR (from the day journal)\n${today.length ? formatEntries(today) : '(nothing shared yet today)'}`,
   ];
+  const gaps = uncoveredParts(today, local.time);
+  if (gaps.length > 0) parts.push(`PARTS OF TODAY YOU KNOW NOTHING ABOUT YET: ${gaps.join(', ')}`);
   if (followUps.length > 0) {
     parts.push(`THINGS THEY MENTIONED THAT YOU COULD ASK HOW THEY WENT\n${followUps.map(e => `• ${e.date} ${e.time}: ${e.text}`).join('\n')}`);
   }

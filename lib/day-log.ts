@@ -86,6 +86,26 @@ export async function removeDayEntry(id: string): Promise<boolean> {
   return log.remove(id);
 }
 
+/** Parts of a day, by local time, for noticing what the user hasn't talked about yet */
+export const DAY_PARTS = [
+  { name: 'morning', from: '05:00', to: '12:00', words: /\b(morning|breakfast)\b/i },
+  { name: 'midday', from: '12:00', to: '15:00', words: /\b(midday|noon|lunch)\b/i },
+  { name: 'afternoon', from: '15:00', to: '18:00', words: /\bafternoon\b/i },
+  { name: 'evening', from: '18:00', to: '23:59', words: /\b(evening|tonight|dinner|supper)\b/i },
+] as const;
+
+/**
+ * Parts of today (up to `now`, "HH:MM") with nothing in the journal. A part counts as covered when
+ * an entry was written during it, or an entry mentions it ("this morning I…").
+ */
+export function uncoveredParts(entries: DayLogEntry[], now: string): string[] {
+  return DAY_PARTS
+    .filter(part => part.from <= now)
+    .filter(part => !entries.some(e =>
+      (e.time >= part.from && e.time < part.to) || part.words.test(e.text)))
+    .map(part => part.name);
+}
+
 /** Today's entries as short lines for a prompt ("09:40 🍽️ waakye with Ama") */
 export function formatEntries(entries: DayLogEntry[]): string {
   return entries.map(e => `${e.time} ${KIND_EMOJI[e.kind]} ${e.text}`).join('\n');

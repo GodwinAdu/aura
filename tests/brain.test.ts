@@ -272,3 +272,25 @@ describe('the agent loop', () => {
     await expect(loop.runAgent({ mode: 'chat', input: 'hi' })).rejects.toThrow(/429: You exceeded your current quota/);
   });
 });
+
+describe('what Aura still wants to hear about today', () => {
+  const entry = (time: string, text: string) => ({ id: time, date: '2026-12-08', time, kind: 'other' as const, text, at: '' });
+
+  it('lists the parts of the day so far with nothing in the journal', () => {
+    expect(dayLog.uncoveredParts([], '10:00')).toEqual(['morning']);
+    expect(dayLog.uncoveredParts([entry('09:10', 'Gym')], '16:00')).toEqual(['midday', 'afternoon']);
+    // Mentioning a part of the day covers it, whenever it was written
+    expect(dayLog.uncoveredParts([entry('19:30', 'Had a big lunch with the team this afternoon')], '19:45')).toEqual(['morning']);
+  });
+});
+
+describe('day check-ins', () => {
+  it('counts the check-ins sent today since the user last wrote', async () => {
+    const { unansweredCount } = await import('../agents/triggers/day-check-in');
+    const day = Date.parse('2026-12-08T00:00:00Z');
+    const sent = ['2026-12-07T17:00:00Z', '2026-12-08T09:30:00Z', '2026-12-08T12:00:00Z'];
+    expect(unansweredCount(sent, Date.parse('2026-12-08T10:00:00Z'), day)).toBe(1);
+    expect(unansweredCount(sent, 0, day)).toBe(2);
+    expect(unansweredCount(sent, Date.parse('2026-12-08T12:30:00Z'), day)).toBe(0);
+  });
+});

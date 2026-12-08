@@ -1,7 +1,7 @@
 import { defineTool } from '@kernova/framework';
 import { categoryOf, fetchEmail, mapLimit, payloadText } from '../../lib/inbox';
 import { checkPermission } from '../../lib/permissions';
-import { getValidGoogleToken, loadGoogleTokens } from '../../lib/google';
+import { FULL_GMAIL_SCOPE, getValidGoogleToken, loadGoogleTokens } from '../../lib/google';
 import { storageGet, storageSet } from '../../lib/storage';
 import { addressOf, buildRawEmail, headerValue, replySubject } from '../../lib/gmail';
 
@@ -14,7 +14,7 @@ export default defineTool({
   parameters: {
     action: {
       type: 'string',
-      description: 'Action: "inbox", "search", "newUnread" (unread email not reported before), "read", "send", "reply", "forward", "archive", "unarchive", "delete", "trash", "untrash", "spam", "star", "unstar", "markRead", "markUnread", "label", "unlabel", "categorize" (AI categorization), "smartCleanup" (auto-archive low-priority), "batchArchive", "batchDelete", "batchRead"',
+      description: 'Action: "inbox", "search", "newUnread" (unread email not reported before), "read", "send", "reply", "forward", "archive", "unarchive", "delete", "trash", "untrash", "spam", "star", "unstar", "markRead", "markUnread", "label", "unlabel", "categorize" (AI categorization), "smartCleanup" (auto-archive low-priority), "batchArchive", "batchDelete", "batchTrash", "batchRead", "trashMatching" (move every email matching query to Trash), "deleteMatching" (permanently delete every email matching query)',
       required: true,
     },
     query: {
@@ -87,6 +87,63 @@ export default defineTool({
     }
 
     const headers = { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' };
+
+    // Google only allows permanent deletion with full Gmail access (Settings → Integrations →
+    // "Allow in Google" under Delete emails). Without it, deleting moves email to Trash, which
+    // Gmail empties after 30 days, the same as Gmail's own Delete button.
+    const canDeleteForever = String(tokens.scope ?? '').split(/\s+/).includes(FULL_GMAIL_SCOPE);
+    const trashNote = 'Moved to Trash (Gmail empties it after 30 days). To delete permanently, the user can allow full Gmail access: Settings → Integrations → Google → "Allow in Google" under Delete emails.';
+
+    /** Moves messages to Trash; returns how many moved */
+    const trashIds = async (ids: string[]): Promise<number> => {
+      const ok = await mapLimit(ids, 10, async id => {
+        const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}/trash`, { method: 'POST', headers });
+        return res.ok;
+      });
+      return ok.filter(Boolean).length;
+    };
+
+    /** Deletes messages permanently (1000 per request); false if Google refused */
+    const deleteIdsForever = async (ids: string[]): Promise<boolean> => {
+      for (let i = 0; i < ids.length; i += 1000) {
+        const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/batchDelete', {
+          method: 'POST', headers, body: JSON.stringify({ ids: ids.slice(i, i + 1000) }),
+        });
+        if (!res.ok) return false;
+      }
+      return true;
+    };
+
+    /** Every message ID matching a Gmail query, up to `cap` */
+    const idsMatching = async (q: string, cap: number): Promise<string[] | null> => {
+      const ids: string[] = [];
+      let pageToken = '';
+      while (ids.length < cap) {
+        const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=500&q=${encodeURIComponent(q)}${pageToken ? `&pageToken=${pageToken}` : ''}`, { headers });
+        if (!res.ok) return null;
+        const data = await res.json() as { messages?: Array<{ id: string }>; nextPageToken?: string };
+        ids.push(...(data.messages ?? []).map(m => m.id));
+        if (!data.nextPageToken) break;
+        pageToken = data.nextPageToken;
+      }
+      return ids.slice(0, cap);
+    };
+
+    /** Permanently deletes when allowed, otherwise (or if Google refuses) moves to Trash */
+    const removeIds = async (ids: string[], permanent: boolean) => {
+      if (permanent && canDeleteForever && await deleteIdsForever(ids)) {
+        return { success: true, count: ids.length, action: 'deleted_permanently', message: `✅ ${ids.length} email${ids.length === 1 ? '' : 's'} permanently deleted.` };
+      }
+      const moved = await trashIds(ids);
+      if (moved === 0) return { error: `Couldn't move ${ids.length === 1 ? 'the email' : 'the emails'} to Trash.` };
+      return {
+        success: true,
+        count: moved,
+        action: 'trashed',
+        message: `✅ ${moved} email${moved === 1 ? '' : 's'} moved to Trash${moved < ids.length ? ` (${ids.length - moved} failed)` : ''}.`,
+        ...(permanent && { note: trashNote }),
+      };
+    };
     const limit = (maxResults as number) || 10;
 
     // ─── Helper: Get email metadata ───────────────────────────────────
@@ -403,13 +460,9 @@ export default defineTool({
       }
 
       case 'delete': {
-        // Permanent delete — cannot be undone
+        // Permanent when Google allows it (full Gmail access), otherwise to Trash
         if (!messageId) return { error: 'messageId required' };
-        const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}`, {
-          method: 'DELETE', headers,
-        });
-        if (!res.ok) return { error: `Failed to delete: ${res.status}` };
-        return { success: true, messageId, action: 'deleted_permanently', message: '✅ Email permanently deleted.' };
+        return { messageId, ...await removeIds([String(messageId)], true) };
       }
 
       case 'spam': {
@@ -530,15 +583,23 @@ export default defineTool({
         return { success: true, count: ids.length, action: 'batch_archived', message: `✅ ${ids.length} emails archived.` };
       }
 
-      case 'batchDelete': {
-        const ids = messageIds ? (messageIds as string).split(',').map(id => id.trim()) : [];
+      case 'batchDelete':
+      case 'batchTrash': {
+        const ids = messageIds ? (messageIds as string).split(',').map(id => id.trim()).filter(Boolean) : [];
         if (ids.length === 0) return { error: 'messageIds required (comma-separated)' };
+        return removeIds(ids, action === 'batchDelete');
+      }
 
-        const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/batchDelete', {
-          method: 'POST', headers, body: JSON.stringify({ ids }),
-        });
-        if (!res.ok) return { error: `Batch delete failed: ${res.status}` };
-        return { success: true, count: ids.length, action: 'batch_deleted', message: `✅ ${ids.length} emails permanently deleted.` };
+      case 'trashMatching':
+      case 'deleteMatching': {
+        // Everything matching a search, in one step (up to 2000), so a big cleanup doesn't need
+        // the IDs passed around. Never touches starred or important email unless the query says so
+        if (!query?.trim()) return { error: 'query required (Gmail syntax, e.g. "from:newsletter@x.com" or "category:promotions older_than:30d")' };
+        const q = /\bis:(starred|important)\b/i.test(query) ? query : `${query} -is:starred -is:important`;
+        const ids = await idsMatching(q, Math.min(2000, Number(maxResults) || 2000));
+        if (ids === null) return { error: 'Gmail search failed' };
+        if (ids.length === 0) return { success: true, count: 0, message: `No email matches "${query}".` };
+        return { query: q, ...await removeIds(ids, action === 'deleteMatching') };
       }
 
       case 'batchRead': {

@@ -18,6 +18,9 @@ export interface GoogleTokens {
   [key: string]: unknown;
 }
 
+/** Google's full Gmail access, the only access that allows deleting email permanently */
+export const FULL_GMAIL_SCOPE = 'https://mail.google.com/';
+
 /**
  * Google features beyond Gmail and Calendar. Aura asks Google for each one only when the user
  * turns it on (Settings → Integrations → "Allow in Google"), so the first sign-in stays small.
@@ -26,6 +29,8 @@ export const GOOGLE_FEATURES = {
   tasks: { label: 'Google Tasks', setting: 'google_tasks', scopes: ['https://www.googleapis.com/auth/tasks'] },
   contacts: { label: 'Google Contacts', setting: 'google_contacts', scopes: ['https://www.googleapis.com/auth/contacts'] },
   drive: { label: 'Google Drive', setting: 'google_drive', scopes: ['https://www.googleapis.com/auth/drive'] },
+  // Permanent deletion needs full Gmail access; without it, "delete" moves email to Trash
+  fullMail: { label: 'permanent email deletion (full Gmail access)', setting: 'google_deleteEmail', scopes: [FULL_GMAIL_SCOPE] },
 } as const;
 export type GoogleFeature = keyof typeof GOOGLE_FEATURES;
 

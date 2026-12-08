@@ -51,7 +51,7 @@ const RULES: Record<Service, { actions: Record<string, Rule>; default: Rule }> =
         ...group(['send', 'reply', 'forward'], gmailSend),
         ...group(['archive', 'unarchive', 'star', 'unstar', 'markRead', 'markUnread', 'label', 'unlabel', 'batchArchive', 'batchRead'],
           { require: ['google_archiveEmail'], auto: 'google_autoArchive', label: 'Organizing email' }),
-        ...group(['delete', 'trash', 'untrash', 'spam', 'batchDelete'], gmailDelete),
+        ...group(['delete', 'trash', 'untrash', 'spam', 'batchDelete', 'batchTrash', 'trashMatching', 'deleteMatching'], gmailDelete),
       },
       default: gmailDelete,
     },

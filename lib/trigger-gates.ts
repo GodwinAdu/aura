@@ -34,6 +34,7 @@ const TRIGGER_SETTINGS: Record<string, { key: SettingKey; label: string }> = {
   'context-bridge': { key: 'contextBridgeEnabled', label: 'Context bridging' },
   'scheduled-sender': { key: 'scheduledSenderEnabled', label: 'Scheduled message sender' },
   'memory-keeper': { key: 'learnFromChats', label: 'Learning from your chats' },
+  'day-check-in': { key: 'dayCheckinsEnabled', label: 'Check-ins through the day' },
 };
 
 /** The name of the switched-off feature when `trigger` is turned off in settings, else null */
@@ -77,6 +78,21 @@ export interface GateOptions {
   learnFromChats?: boolean;
   /** Reads the next batch of an inbox catch-up the user asked for (lib/inbox-catchup.ts); never starts an agent run */
   inboxCatchUp?: boolean;
+  /**
+   * Run at each of several local times a day: a setting holding "HH:MM, HH:MM, ..." (the day
+   * check-ins). Each time runs once, within `windowMinutes` (default 45) after it
+   */
+  dailyAtEach?: SettingKey;
+  /** Skip when the user wrote in chat within this many minutes (they're already talking to Aura) */
+  unlessChattedWithinMinutes?: number;
+  /** Runs due background tasks (lib/tasks.ts) through Aura's agent loop; never starts a Kernova run */
+  runTasks?: boolean;
+  /**
+   * What Aura does when the gate opens, run by Aura's own agent loop (lib/brain) instead of
+   * Kernova's agent: the goal (or a function giving it, null to skip) and tools beyond the usual set.
+   * The gate then returns false, so Kernova never starts its own run
+   */
+  run?: { goal: string | (() => Promise<string | null>); tools?: string[] };
 }
 
 export interface GateState {
@@ -88,6 +104,10 @@ export interface GateState {
   lastCheckAt?: string;
   /** When the trigger last ran (ISO time) */
   lastRunAt?: string;
+  /** With dailyAtEach: the last time slot that ran ("YYYY-MM-DD HH:MM") */
+  lastSlot?: string;
+  /** What the last run did, in a line (from Aura's agent loop) */
+  lastResult?: string;
 }
 
 export const stateKey = (trigger: string) => `trigger_state:${trigger}`;
@@ -103,7 +123,9 @@ async function publishRegistry(): Promise<void> {
   if (registryPublished) return;
   registryPublished = true;
   try {
-    await storageSet(AUTOMATIONS_KEY, { startedAt: new Date().toISOString(), triggers: [...registry.values()] });
+    // The goal can be a function and is long: the Activity page doesn't need it
+    const triggers = [...registry.values()].map(({ run, ...rest }) => ({ ...rest, ...(run && { agentLoop: true }) }));
+    await storageSet(AUTOMATIONS_KEY, { startedAt: new Date().toISOString(), triggers });
   } catch (err) {
     registryPublished = false;
     console.error('[automation] Could not save the trigger list:', (err as Error).message);
@@ -193,6 +215,14 @@ export function gate(options: GateOptions): () => Promise<boolean> {
       }
     }
 
+    if (options.runTasks) {
+      // Due tasks run in the background (not awaited), so the minute's other checks aren't held up
+      const { runDueTask } = await import('./brain/tasks-runner');
+      const started = await runDueTask();
+      if (started) next.lastRunAt = new Date().toISOString();
+      return finish(false);
+    }
+
     if (options.learnFromChats) {
       // Done in code; never starts an agent run. A failed model call is retried at the next check
       const learned = await learnFromConversations().catch(err => {
@@ -208,6 +238,21 @@ export function gate(options: GateOptions): () => Promise<boolean> {
       const local = localParts(String(settings.timezone || 'UTC'));
       if (!dueDaily(local, target, state.lastDay, options)) return finish(false);
       next.lastDay = local.date;
+    }
+
+    if (options.dailyAtEach) {
+      const slot = dueSlot(
+        localParts(String(settings.timezone || 'UTC')),
+        String(settings[options.dailyAtEach] ?? ''),
+        state.lastSlot,
+        options.windowMinutes ?? 45,
+      );
+      if (!slot) return finish(false);
+      next.lastSlot = slot;
+    }
+
+    if (options.unlessChattedWithinMinutes && await chattedWithin(options.unlessChattedWithinMinutes)) {
+      return finish(false);
     }
 
     if (options.dueScheduledMessages) {
@@ -239,8 +284,62 @@ export function gate(options: GateOptions): () => Promise<boolean> {
       }
     }
 
+    if (options.run) {
+      const run = options.run;
+      next.lastRunAt = new Date().toISOString();
+      await finish(false);
+      // In the background: a run takes a while, and Kernova waits on this check
+      void runInAura(options.trigger, run).catch(err => {
+        console.error(`  [aura] ${options.trigger} failed:`, (err as Error).message);
+      });
+      return false;
+    }
+
     return finish(true);
   };
+}
+
+/** Runs a trigger's goal through Aura's agent loop and saves a line about what it did */
+async function runInAura(trigger: string, run: NonNullable<GateOptions['run']>): Promise<void> {
+  const goal = typeof run.goal === 'function' ? await run.goal() : run.goal;
+  if (!goal) return;
+  const { runAutonomous } = await import('./brain/autonomous');
+  const result = await runAutonomous({ name: trigger, goal, extraTools: run.tools });
+  if (!result) return;
+  const state = await storageGet<GateState>(stateKey(trigger)) ?? {};
+  await storageSet(stateKey(trigger), { ...state, lastResult: result.text.replace(/\s+/g, ' ').slice(0, 200) });
+}
+
+/**
+ * The time slot ("YYYY-MM-DD HH:MM") due now from a list of local times, or null: the latest time
+ * that has passed within `windowMinutes`, if it hasn't run yet
+ */
+export function dueSlot(local: { date: string; time: string }, times: string, lastSlot: string | undefined, windowMinutes = 45): string | null {
+  const now = minutesOf(local.time);
+  if (Number.isNaN(now)) return null;
+  const due = times.split(/[,\s]+/)
+    .map(t => t.trim())
+    .filter(t => !Number.isNaN(minutesOf(t)))
+    .filter(t => now >= minutesOf(t) && now < minutesOf(t) + windowMinutes)
+    .sort((a, b) => minutesOf(b) - minutesOf(a))[0];
+  if (!due) return null;
+  const slot = `${local.date} ${due.padStart(5, '0')}`;
+  return slot === lastSlot ? null : slot;
+}
+
+/** Whether the user's latest message in the main chat is from the last `minutes` minutes */
+async function chattedWithin(minutes: number): Promise<boolean> {
+  try {
+    const backendUrl = process.env.KERNOVA_URL || 'http://127.0.0.1:4555';
+    const res = await fetch(`${backendUrl}/threads/main-chat/messages?limit=10`, { signal: AbortSignal.timeout(8_000) });
+    if (!res.ok) return false;
+    const data = await res.json() as { messages?: Array<{ role: string; createdAt?: string; timestamp?: string | number }> };
+    const lastUser = [...(data.messages ?? [])].reverse().find(m => m.role === 'user');
+    const at = lastUser ? new Date(lastUser.createdAt ?? lastUser.timestamp ?? 0).getTime() : NaN;
+    return !Number.isNaN(at) && Date.now() - at < minutes * 60_000;
+  } catch {
+    return false;
+  }
 }
 
 /** IDs of unread inbox email from the last 3 days, or null when Gmail can't be reached */

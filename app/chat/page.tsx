@@ -53,6 +53,8 @@ export default function ChatPage() {
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
+  // What Aura is doing right now ("Checking your inbox…"), while a tool runs
+  const [agentStatus, setAgentStatus] = useState('');
   const [loaded, setLoaded] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -352,7 +354,7 @@ export default function ChatPage() {
         let fullContent = '';
         let streamError: string | undefined;
         if (res.body) {
-          ({ text: fullContent, error: streamError } = await readAgentStream(res.body, setStreamingContent));
+          ({ text: fullContent, error: streamError } = await readAgentStream(res.body, setStreamingContent, setAgentStatus));
         }
 
         // A failed reply shows why, instead of leaving the chat with no answer
@@ -367,6 +369,7 @@ export default function ChatPage() {
     } finally {
       setIsLoading(false);
       setStreamingContent('');
+      setAgentStatus('');
     }
     setContextMenuOpen(null);
   }, [messages, currentThread, showToast]);
@@ -599,7 +602,7 @@ export default function ChatPage() {
         let fullContent = '';
         let streamError: string | undefined;
         if (res.body) {
-          ({ text: fullContent, error: streamError } = await readAgentStream(res.body, setStreamingContent));
+          ({ text: fullContent, error: streamError } = await readAgentStream(res.body, setStreamingContent, setAgentStatus));
         }
 
         // A failed reply shows why, instead of leaving the chat with no answer
@@ -631,10 +634,11 @@ export default function ChatPage() {
       if (err instanceof Error && err.name === 'AbortError') {
         return;
       }
-      setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: 'Cannot reach server. Run `kernova dev`.', createdAt: new Date().toISOString() }]);
+      setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: "I can't reach my server right now. Is Aura running (`kernova dev`)?", createdAt: new Date().toISOString() }]);
     } finally {
       setIsLoading(false);
       setStreamingContent('');
+      setAgentStatus('');
       abortControllerRef.current = null;
       inputRef.current?.focus();
     }
@@ -976,6 +980,11 @@ export default function ChatPage() {
                 <div className="flex-1">
                   <div className="rounded-2xl rounded-tl-md bg-[var(--muted)]/50 px-4 py-3 text-[14px] leading-relaxed">
                     <Markdown text={streamingContent} streaming />
+                    {agentStatus && (
+                      <div className="mt-2 flex items-center gap-2 text-[12px] text-[var(--muted-foreground)]">
+                        <TypingIndicator /> <span>{agentStatus}</span>
+                      </div>
+                    )}
                   </div>
                   <button 
                     onClick={stopGeneration}
@@ -994,7 +1003,7 @@ export default function ChatPage() {
                   <AuraLogoSmall size={28} />
                 </div>
                 <div className="rounded-2xl rounded-tl-md bg-[var(--muted)]/50 px-4 py-3">
-                  <ThinkingIndicator />
+                  <ThinkingIndicator status={agentStatus} />
                 </div>
               </div>
             )}
@@ -1393,18 +1402,18 @@ function MessageBubble({
 }
 
 /** Shown while Aura works on a reply: what it's doing and for how long, so a long think doesn't look stuck */
-function ThinkingIndicator() {
+function ThinkingIndicator({ status }: { status?: string }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const started = Date.now();
     const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
     return () => clearInterval(timer);
   }, []);
-  const label = seconds < 4 ? 'Thinking' : seconds < 12 ? 'Reasoning it through' : 'Working on it';
+  const label = status || `${seconds < 4 ? 'Thinking' : seconds < 12 ? 'Reasoning it through' : 'Working on it'}…`;
   return (
     <div className="flex items-center gap-2.5 text-[13px] text-[var(--muted-foreground)]">
       <TypingIndicator />
-      <span>{label}…</span>
+      <span>{label}</span>
       {seconds >= 2 && <span className="tabular-nums text-[11px] opacity-70">{seconds}s</span>}
     </div>
   );

@@ -5,9 +5,8 @@
  * Runs every minute to ensure timely delivery.
  */
 
-import { defineTrigger } from '@kernova/framework';
+import { auraTrigger } from '../../lib/aura-trigger';
 import { storageGet, storageSet } from '../../lib/storage';
-import { gate } from '../../lib/trigger-gates';
 
 interface ScheduledMessage {
   id: string;
@@ -20,13 +19,11 @@ interface ScheduledMessage {
 
 const STORAGE_KEY = 'scheduled_messages';
 
-export default defineTrigger({
+export default auraTrigger({
   name: 'scheduled-sender',
   description: 'Sends scheduled messages when their time arrives',
   // Checked every minute in code; the agent only runs when a scheduled message is due
-  event: '* * * * *',
-  agent: 'autopilot',
-  when: gate({ trigger: 'scheduled-sender', dueScheduledMessages: true }),
+  gate: { dueScheduledMessages: true },
   goal: `Check for scheduled messages that are due to be sent.
 
 1. Read the scheduled messages from storage key "${STORAGE_KEY}"

@@ -1,14 +1,11 @@
-import { defineTrigger } from '@kernova/framework';
-import { gate } from '../../lib/trigger-gates';
+import { auraTrigger } from '../../lib/aura-trigger';
 
-export default defineTrigger({
+export default auraTrigger({
   name: 'email-monitor',
   description: 'Every 5 minutes: intelligent email triage — categorize, notify about important ones, draft replies, auto-organize when allowed',
   // Gmail is checked every 5 minutes without the model (counted across restarts); the agent only
   // runs when there's new mail
-  event: '* * * * *',
-  agent: 'autopilot',
-  when: gate({ trigger: 'email-monitor', everyMinutes: 5, autonomy: true, newMail: true }),
+  gate: { everyMinutes: 5, autonomy: true, newMail: true },
   goal: `New email arrived. Triage it intelligently like a personal assistant.
 
 1. companion-context with focus "people they work with, contacts, current projects, VIP contacts, email preferences".

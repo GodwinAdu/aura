@@ -335,7 +335,7 @@ function ScheduleTab({ s, u }: { s: Record<string, any>; u: (k: string, v: any) 
     <>
       <SettingsCard title="Schedule" description="When Aura is active and sends messages">
         <SettingsRow label="Timezone">
-          <Select value={s.timezone} options={[['Africa/Accra','Africa/Accra (GMT)'],['America/New_York','US Eastern'],['Europe/London','London'],['Asia/Tokyo','Tokyo']]} onChange={v=>u('timezone',v)} />
+          <Select value={s.timezone} options={timeZoneOptions(s.timezone)} onChange={v=>u('timezone',v)} />
         </SettingsRow>
         <SettingsRow label="Morning briefing">
           <TimeInput value={s.morningBriefing} onChange={v=>u('morningBriefing',v)} />
@@ -343,6 +343,17 @@ function ScheduleTab({ s, u }: { s: Record<string, any>; u: (k: string, v: any) 
         <SettingsRow label="Evening check-in">
           <TimeInput value={s.eveningCheckin} onChange={v=>u('eveningCheckin',v)} />
         </SettingsRow>
+      </SettingsCard>
+
+      <SettingsCard title="Check-ins through the day" description="Aura asks one gentle question about your day at these times, so you can share what's going on. It skips a check-in when you've just been chatting, and during quiet hours.">
+        <SettingsRow label="Ask about my day">
+          <Toggle checked={s.dayCheckinsEnabled !== false} onChange={v=>u('dayCheckinsEnabled',v)} />
+        </SettingsRow>
+        {s.dayCheckinsEnabled !== false && checkinTimes(s.dayCheckinTimes).map((time, i, all) => (
+          <SettingsRow key={i} label={['First', 'Second', 'Third'][i] ?? 'Check-in'}>
+            <TimeInput value={time} onChange={v => u('dayCheckinTimes', all.map((t, j) => (j === i ? v : t)).filter(Boolean).join(', '))} />
+          </SettingsRow>
+        ))}
       </SettingsCard>
 
       <SettingsCard title="Quiet Mode" description="No proactive messages during these hours">
@@ -501,6 +512,22 @@ function NumberInput({ value, onChange }: { value: number; onChange: (v: number)
       "
     />
   );
+}
+
+/** The three day check-in times from the saved "HH:MM, HH:MM, HH:MM" (empty slots stay empty) */
+function checkinTimes(value: unknown): string[] {
+  const times = String(value ?? '').split(/[,\s]+/).filter(t => /^\d{1,2}:\d{2}$/.test(t)).slice(0, 3);
+  while (times.length < 3) times.push('');
+  return times;
+}
+
+/** Every time zone the browser knows, with the current one first if it's unusual */
+function timeZoneOptions(current: string): [string, string][] {
+  const zones: string[] = typeof Intl.supportedValuesOf === 'function'
+    ? Intl.supportedValuesOf('timeZone')
+    : ['Africa/Accra', 'Africa/Lagos', 'Europe/London', 'America/New_York', 'Asia/Tokyo'];
+  const list = current && !zones.includes(current) ? [current, ...zones] : zones;
+  return list.map(z => [z, z.replace(/_/g, ' ')]);
 }
 
 function TimeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {

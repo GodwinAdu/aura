@@ -1,13 +1,10 @@
-import { defineTrigger } from '@kernova/framework';
-import { gate } from '../../lib/trigger-gates';
+import { auraTrigger } from '../../lib/aura-trigger';
 
-export default defineTrigger({
+export default auraTrigger({
   name: 'life-patterns',
   description: 'Every 4 hours: detect patterns across habits, mood, sleep, productivity and offer insights',
   // Checked every minute; the gate runs it every 4 hours (counted across restarts)
-  event: '* * * * *',
-  agent: 'autopilot',
-  when: gate({ trigger: 'life-patterns', everyMinutes: 240, quiet: true }),
+  gate: { everyMinutes: 240, quiet: true },
   goal: `Analyze patterns across the user's life data and surface meaningful insights.
 
 1. companion-context with focus "habits, mood patterns, sleep, energy levels, productivity, health goals, recent concerns".

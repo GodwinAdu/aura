@@ -1,13 +1,10 @@
-import { defineTrigger } from '@kernova/framework';
-import { gate } from '../../lib/trigger-gates';
+import { auraTrigger } from '../../lib/aura-trigger';
 
-export default defineTrigger({
+export default auraTrigger({
   name: 'proactive-check',
   description: 'Twice a day, a nudge or insight when Aura notices something genuinely useful',
   // Checked every minute; the gate runs it every 12 hours (counted across restarts)
-  event: '* * * * *',
-  agent: 'autopilot',
-  when: gate({ trigger: 'proactive-check', everyMinutes: 720, quiet: true }),
+  gate: { everyMinutes: 720, quiet: true },
   goal: `Look for one genuinely useful thing to tell the user, like a friend who notices things.
 
 1. companion-context with focus "goals, deadlines, habits, worries, plans".

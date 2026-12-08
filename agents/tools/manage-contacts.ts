@@ -1,21 +1,8 @@
 import { defineTool } from '@kernova/framework';
 import { getSettings } from '../../lib/settings';
-import { collection, matches } from '../../lib/collections';
-import { localDate } from '../../lib/time';
-
-/** A person in the user's life */
-interface Contact {
-  id: string;
-  name: string;
-  relationship?: string;
-  /** "MM-DD", or "YYYY-MM-DD" when the year is known */
-  birthday?: string;
-  notes: Array<{ text: string; at: string }>;
-  createdAt: string;
-  updatedAt: string;
-}
-
-const contacts = collection<Contact>('contacts', 'person', 5_000);
+import { matches } from '../../lib/collections';
+import { localDate, namedDate } from '../../lib/time';
+import { cadenceLabel, contacts, daysBetween, markTalked, overdue, parseCadence, setCadence, type Contact } from '../../lib/people';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -54,21 +41,25 @@ const card = (c: Contact, today: string) => ({
   ...(c.relationship && { relationship: c.relationship }),
   ...(c.birthday && { birthday: c.birthday, nextBirthday: nextBirthday(c.birthday, today) }),
   notes: c.notes.slice(-10).map(n => `${n.at.slice(0, 10)}: ${n.text}`),
+  ...(c.lastTalkedAt && { lastTalked: c.lastTalkedAt, daysSince: daysBetween(c.lastTalkedAt, today) }),
+  ...(c.cadenceDays && { keepInTouch: cadenceLabel(c.cadenceDays) }),
 });
 
 export default defineTool({
   name: 'manage-contacts',
-  description: 'The people in the user\'s life: save or update someone (relationship, birthday, things to remember), search, list, get everything known about a person, see upcoming birthdays, or delete. Use whenever the user mentions someone worth remembering.',
+  description: 'The people in the user\'s life: save or update someone (relationship, birthday, things to remember, how often they want to keep in touch), search, list, get everything known about a person, see upcoming birthdays, record that they talked ("talked"), see who they haven\'t caught up with for longer than they\'d like ("keep-in-touch"), or delete. Use whenever the user mentions someone worth remembering. Time with a saved person noted in the day journal updates "last talked" on its own.',
   parameters: {
-    action: { type: 'string', description: 'save, search, list, context, birthdays, or delete', required: true, enum: ['save', 'search', 'list', 'context', 'birthdays', 'delete'] },
+    action: { type: 'string', description: 'save, search, list, context, birthdays, talked, keep-in-touch, or delete', required: true, enum: ['save', 'search', 'list', 'context', 'birthdays', 'talked', 'keep-in-touch', 'delete'] },
     name: { type: 'string', description: 'The person\'s name (save, context, delete)', required: false },
     relationship: { type: 'string', description: 'For save: family, friend, colleague, client, mentor, acquaintance, partner (or more specific: "sister", "boss")', required: false },
     info: { type: 'string', description: 'For save: something to remember about them (job, interests, last conversation, what they\'re going through)', required: false },
     birthday: { type: 'string', description: 'For save: their birthday ("March 14", "14 March 1990", "1990-03-14")', required: false },
     query: { type: 'string', description: 'For search: words to look for in names, relationships, and notes', required: false },
     days: { type: 'number', description: 'For birthdays: how many days ahead (default 30)', required: false },
+    cadence: { type: 'string', description: 'For save: how often the user wants to be in touch ("weekly", "every 2 weeks", "monthly", "never"); only when they say so', required: false },
+    date: { type: 'string', description: 'For talked: when ("today" by default, "yesterday", YYYY-MM-DD)', required: false },
   },
-  execute: async ({ action, name, relationship, info, birthday, query, days }, ctx) => {
+  execute: async ({ action, name, relationship, info, birthday, query, days, cadence, date }, ctx) => {
     const zone = String((await getSettings()).timezone || 'UTC');
     const today = localDate(zone);
     const all = await contacts.all();
@@ -85,6 +76,11 @@ export default defineTool({
         if (birthday) {
           parsedBirthday = parseBirthday(String(birthday));
           if (!parsedBirthday) return { saved: false, error: `I couldn't read the birthday "${birthday}". Use a form like "March 14" or "1990-03-14".` };
+        }
+        let cadenceDays: number | null = null;
+        if (cadence !== undefined && cadence !== '') {
+          cadenceDays = parseCadence(cadence);
+          if (cadenceDays === null) return { saved: false, error: `I couldn't read "${cadence}". Use "weekly", "every 2 weeks", "monthly" or "never".` };
         }
         const now = new Date().toISOString();
         const note = info ? [{ text: String(info), at: now }] : [];
@@ -104,8 +100,9 @@ export default defineTool({
             createdAt: now,
             updatedAt: now,
           });
+        const final = cadenceDays !== null ? (await setCadence(saved.id, cadenceDays, today)) ?? saved : saved;
         ctx.log(`👤 ${existing ? 'Updated' : 'Saved'} ${who}`);
-        return { saved: true, updated: Boolean(existing), contact: card(saved, today) };
+        return { saved: true, updated: Boolean(existing), contact: card(final, today) };
       }
 
       case 'search': {
@@ -117,7 +114,7 @@ export default defineTool({
 
       case 'list':
         return {
-          contacts: all.map(c => ({ id: c.id, name: c.name, ...(c.relationship && { relationship: c.relationship }), ...(c.birthday && { birthday: c.birthday }) })),
+          contacts: all.map(c => ({ id: c.id, name: c.name, ...(c.relationship && { relationship: c.relationship }), ...(c.birthday && { birthday: c.birthday }), ...(c.lastTalkedAt && { lastTalked: c.lastTalkedAt }) })),
           count: all.length,
           ...(all.length === 0 && { message: 'No contacts saved yet.' }),
         };
@@ -137,6 +134,26 @@ export default defineTool({
         return { days: ahead, upcoming, ...(upcoming.length === 0 && { message: `No birthdays in the next ${ahead} days.` }) };
       }
 
+      case 'talked': {
+        const person = byName(name);
+        if (!person) return { saved: false, error: `No one named ${name ?? '(none given)'} is saved. Save them first if they matter to the user.` };
+        const when = namedDate(date ? String(date) : undefined, zone) ?? today;
+        const updated = await markTalked(person.id, when);
+        return { saved: true, contact: card(updated ?? person, today) };
+      }
+
+      case 'keep-in-touch': {
+        const due = overdue(all, today);
+        return {
+          overdue: due.map(o => ({
+            name: o.name, relationship: o.relationship, wants: cadenceLabel(o.cadenceDays).toLowerCase(),
+            lastTalked: o.lastTalkedAt ?? 'not recorded yet', ...(o.daysSince !== null && { daysSince: o.daysSince }),
+            notes: all.find(c => c.id === o.id)?.notes.slice(-3).map(n => n.text) ?? [],
+          })),
+          ...(due.length === 0 && { message: 'Everyone is caught up with.' }),
+        };
+      }
+
       case 'delete': {
         const person = byName(name);
         if (!person) return { deleted: false, error: `No contact named ${name ?? '(none given)'}.` };
@@ -145,7 +162,7 @@ export default defineTool({
       }
 
       default:
-        return { error: 'Unknown action. Use save, search, list, context, birthdays, or delete.' };
+        return { error: 'Unknown action. Use save, search, list, context, birthdays, talked, keep-in-touch, or delete.' };
     }
   },
 });

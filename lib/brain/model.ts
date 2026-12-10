@@ -127,7 +127,8 @@ class OpenAIResponsesSession implements ModelSession {
         const u = event.response?.usage;
         if (u) usage = { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0 };
       } else if (event.type === 'response.failed' || event.type === 'error') {
-        throw new Error(`OpenAI: ${event.response?.error?.message ?? event.message ?? 'the response failed'}`);
+        // The reason is under error (newer streams), response.error, or message
+        throw new Error(`OpenAI: ${event.error?.message ?? event.response?.error?.message ?? event.message ?? 'the response failed'}`);
       }
     }
 

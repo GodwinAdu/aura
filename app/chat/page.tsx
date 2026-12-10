@@ -5,13 +5,16 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { PushPrompt } from '../push-prompt';
 import { DraftCard } from '../draft-card';
-import { parseDraftMarkers } from '@/lib/draft-markers';
+import { parseApprovalMarkers, parseDraftMarkers } from '@/lib/draft-markers';
+import { ApprovalCard } from '../approval-card';
+import { speak, stopSpeaking as stopVoice, useHandsFree, type HandsFreePhase } from './voice';
+import { speechText } from '@/lib/speech-text';
 import { Composer } from './composer';
 import { Markdown } from '../components/markdown';
 import { readAgentStream, replyErrorMessage } from '@/lib/agent-stream';
 import { 
-  AuraLogo, AuraLogoSmall, PlusIcon, SendIcon, BrainIcon, ActivityIcon, SettingsIcon, 
-  BellIcon, MicIcon, MicOffIcon, CopyIcon, RefreshIcon, EditIcon, TrashIcon, 
+  AuraLogo, AuraLogoSmall, PlusIcon, SendIcon, BrainIcon, ActivityIcon, SparklesIcon, SettingsIcon, 
+  BellIcon, MicIcon, MicOffIcon, VolumeIcon, CopyIcon, RefreshIcon, EditIcon, TrashIcon, 
   ThumbsUpIcon, ThumbsDownIcon, PaperclipIcon, SearchIcon, ShareIcon, PinIcon, 
   DownloadIcon, MoreHorizontalIcon, StopIcon, ForwardIcon, CheckIcon, XIcon,
   ScheduleIcon
@@ -55,6 +58,20 @@ export default function ChatPage() {
   const [streamingContent, setStreamingContent] = useState('');
   // What Aura is doing right now ("Checking your inbox…"), while a tool runs
   const [agentStatus, setAgentStatus] = useState('');
+  // Voice-first (Settings → Accessibility, or "turn on voice mode" to Aura): replies read aloud
+  const { data: voiceSettings } = useQuery({
+    queryKey: ['voice-settings'],
+    queryFn: async () => {
+      const res = await fetch('/api/settings');
+      const s = res.ok ? await res.json() : {};
+      return { voiceFirst: s.voiceFirst === true, voiceSpeed: Number(s.voiceSpeed) || 1 };
+    },
+    refetchInterval: 30_000,
+  });
+  const voiceFirst = voiceSettings?.voiceFirst ?? false;
+  const voiceSpeed = voiceSettings?.voiceSpeed ?? 1;
+  /** What screen readers announce (new replies, what Aura is doing) */
+  const [announcement, setAnnouncement] = useState('');
   const [loaded, setLoaded] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -155,25 +172,17 @@ export default function ChatPage() {
   }, [isRecording]);
 
   // ─── Text-to-Speech ──────────────────────────────────
+  // Aura's natural voice (/api/speak), or the browser's own when that isn't set up
+  const voiceSpeedRef = useRef(1);
+  useEffect(() => { voiceSpeedRef.current = voiceSpeed; }, [voiceSpeed]);
   const speakMessage = useCallback((text: string) => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 1;
-      utterance.pitch = 1;
-      utterance.onstart = () => setIsSpeaking(true);
-      utterance.onend = () => setIsSpeaking(false);
-      window.speechSynthesis.speak(utterance);
-    } else {
-      showToast('Speech synthesis not supported', 'error');
-    }
-  }, [showToast]);
+    setIsSpeaking(true);
+    speak(text, voiceSpeedRef.current).finally(() => setIsSpeaking(false));
+  }, []);
 
   const stopSpeaking = useCallback(() => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-    }
+    stopVoice();
+    setIsSpeaking(false);
   }, []);
 
   // ─── File Attachments ────────────────────────────────
@@ -564,13 +573,17 @@ export default function ChatPage() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages.length, streamingContent]);
 
-  const sendMessage = useCallback(async () => {
-    if ((!input.trim() && attachments.length === 0) || isLoading) return;
-    
+  /** Sends what's in the message box, or `spoken` (hands-free); resolves with Aura's reply */
+  const sendMessage = useCallback(async (spoken?: string): Promise<string> => {
+    const typed = typeof spoken !== 'string';
+    const text = typed ? input.trim() : spoken.trim();
+    const files = typed ? attachments : [];
+    if ((!text && files.length === 0) || busyRef.current) return '';
+
     // Include attachment descriptions in the message for the AI
-    let messageContent = input.trim();
-    if (attachments.length > 0) {
-      const attachmentDescriptions = attachments.map(a => `[Attached: ${a.name} (${a.type})]`).join(' ');
+    let messageContent = text;
+    if (files.length > 0) {
+      const attachmentDescriptions = files.map(a => `[Attached: ${a.name} (${a.type})]`).join(' ');
       messageContent = messageContent 
         ? `${messageContent}\n\n${attachmentDescriptions}`
         : attachmentDescriptions;
@@ -579,14 +592,18 @@ export default function ChatPage() {
     const userMsg: Message = { 
       id: `u_${Date.now()}`, 
       role: 'user', 
-      content: input.trim(), // Keep original for display
+      content: text, // Keep original for display
       createdAt: new Date().toISOString(),
-      attachments: attachments.length > 0 ? [...attachments] : undefined,
+      attachments: files.length > 0 ? [...files] : undefined,
     };
     setMessages(prev => [...prev, userMsg]);
-    setInput('');
-    setAttachments([]);
+    if (typed) {
+      setInput('');
+      setAttachments([]);
+    }
+    busyRef.current = true;
     setIsLoading(true);
+    let reply = '';
     setStreamingContent('');
 
     try {
@@ -594,7 +611,8 @@ export default function ChatPage() {
       const res = await fetch('/api/agents/assistant/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
-        body: JSON.stringify({ input: messageContent, threadId: currentThread }),
+        // Spoken turns (hands-free) get replies written for the ear
+        body: JSON.stringify({ input: messageContent, threadId: currentThread, voice: !typed }),
         signal: abortControllerRef.current.signal,
       });
 
@@ -607,6 +625,7 @@ export default function ChatPage() {
 
         // A failed reply shows why, instead of leaving the chat with no answer
         const replyText = fullContent || (streamError ? replyErrorMessage(streamError) : '');
+        reply = replyText;
         if (replyText) {
           setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: replyText, createdAt: new Date().toISOString() }]);
         }
@@ -615,6 +634,7 @@ export default function ChatPage() {
       } else {
         const data = res.ok ? await res.json() : null;
         if (data?.content) {
+          reply = data.content;
           setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: data.content, createdAt: new Date().toISOString() }]);
         } else {
           const fallback = await fetch('/api/agents/assistant', {
@@ -624,6 +644,7 @@ export default function ChatPage() {
           });
           if (fallback.ok) {
             const fb = await fallback.json();
+            reply = fb.content || '';
             setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: fb.content || '', createdAt: new Date().toISOString() }]);
           }
         }
@@ -632,7 +653,7 @@ export default function ChatPage() {
     } catch (err) {
       // Don't show error if user aborted
       if (err instanceof Error && err.name === 'AbortError') {
-        return;
+        return '';
       }
       setMessages(prev => [...prev, { id: `a_${Date.now()}`, role: 'assistant', content: "I can't reach my server right now. Is Aura running (`kernova dev`)?", createdAt: new Date().toISOString() }]);
     } finally {
@@ -640,9 +661,53 @@ export default function ChatPage() {
       setStreamingContent('');
       setAgentStatus('');
       abortControllerRef.current = null;
-      inputRef.current?.focus();
+      if (typed) inputRef.current?.focus();
     }
-  }, [input, attachments, isLoading, currentThread, refetchThreads]);
+    return reply;
+  }, [input, attachments, currentThread, refetchThreads]);
+
+  // Hands-free: listen, send what was said, read the reply aloud, listen again
+  const handsFree = useHandsFree(sendMessage, useCallback((message: string) => showToast(message, 'error'), [showToast]), voiceSpeed);
+  const handsFreeOn = handsFree.phase !== 'off';
+
+  // New replies from Aura: read aloud in voice-first mode, announced to screen readers otherwise.
+  // Hands-free reads its own replies; messages already there when the chat opened aren't repeated
+  const seenIds = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!loaded) return;
+    if (seenIds.current === null) {
+      seenIds.current = new Set(messages.map(m => m.id));
+      return;
+    }
+    const fresh = messages.filter(m => !seenIds.current!.has(m.id));
+    fresh.forEach(m => seenIds.current!.add(m.id));
+    // Only replies that just arrived (not an older conversation being opened)
+    const reply = fresh.filter(m => m.role === 'assistant' && (!m.createdAt || Date.now() - Date.parse(m.createdAt) < 120_000)).at(-1);
+    if (!reply || handsFreeOn) return;
+    if (voiceFirst) speakMessage(reply.content);
+    else setAnnouncement(`Aura: ${speechText(reply.content).slice(0, 600)}`);
+  }, [messages, loaded, voiceFirst, handsFreeOn, speakMessage]);
+
+  // What Aura is doing, for screen readers ("Checking your inbox…")
+  useEffect(() => {
+    if (agentStatus) setAnnouncement(agentStatus);
+  }, [agentStatus]);
+
+  // Keyboard: Alt+T talks (or stops talking), Escape stops Aura speaking
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 't' || e.key === 'T')) {
+        e.preventDefault();
+        if (handsFreeOn) handsFree.stop();
+        else void handsFree.start();
+      } else if (e.key === 'Escape' && (isSpeaking || handsFree.phase === 'speaking')) {
+        stopVoice();
+        setIsSpeaking(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handsFree, handsFreeOn, isSpeaking]);
 
   const stopGeneration = useCallback(() => {
     if (abortControllerRef.current) {
@@ -752,6 +817,8 @@ export default function ChatPage() {
             Export chat
           </button>
           <NavLink href="/memory" icon={<BrainIcon size={16} />} label="Memory" />
+          <NavLink href="/people" icon={<span aria-hidden className="text-sm leading-none">💛</span>} label="People" />
+          <NavLink href="/insights" icon={<SparklesIcon size={16} />} label="Insights" />
           <NavLink href="/activity" icon={<ActivityIcon size={16} />} label="Activity" />
           <NavLink href="/settings" icon={<SettingsIcon size={16} />} label="Settings" />
         </div>
@@ -846,8 +913,11 @@ export default function ChatPage() {
           )}
         </header>
 
+        {/* For screen readers: new replies and what Aura is doing */}
+        <div aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</div>
+
         {/* Messages */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin">
+        <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin" role="region" aria-label="Conversation with Aura">
           <div className="mx-auto max-w-3xl px-4 py-6 space-y-4">
             {/* Pinned Messages */}
             {messages.some(m => m.pinned) && (
@@ -1026,6 +1096,20 @@ export default function ChatPage() {
               </div>
             )}
 
+            {/* Voice-first: one big button to talk, interrupt, or stop */}
+            {voiceFirst && (
+              <TalkButton
+                phase={handsFree.phase}
+                speaking={isSpeaking}
+                onTalk={() => { void handsFree.start(); }}
+                onInterrupt={() => { stopVoice(); setIsSpeaking(false); }}
+                onEnd={handsFree.stop}
+              />
+            )}
+
+            {/* Hands-free conversation */}
+            {!voiceFirst && handsFreeOn && <HandsFreeBar phase={handsFree.phase as Exclude<HandsFreePhase, 'off'>} onStop={handsFree.stop} />}
+
             {/* Voice Recording Indicator */}
             {isRecording && (
               <div className="flex items-center justify-between mb-3">
@@ -1050,7 +1134,7 @@ export default function ChatPage() {
               ref={inputRef}
               value={input}
               onChange={setInput}
-              onSend={sendMessage}
+              onSend={() => { void sendMessage(); }}
               busy={isLoading}
               onStop={stopGeneration}
               disabled={isRecording}
@@ -1071,6 +1155,14 @@ export default function ChatPage() {
                     onClick={isRecording ? stopRecording : startRecording}
                     variant="muted"
                     className={isRecording ? 'text-red-500 voice-pulse' : ''}
+                  />
+                  <IconButton
+                    icon={<VolumeIcon size={18} />}
+                    label={handsFree.phase === 'off' ? 'Talk hands-free' : 'Stop hands-free'}
+                    onClick={handsFree.phase === 'off' ? () => { void handsFree.start(); } : handsFree.stop}
+                    variant="muted"
+                    disabled={isRecording}
+                    className={handsFree.phase !== 'off' ? 'text-violet-500 voice-pulse' : ''}
                   />
                   <IconButton
                     icon={<ScheduleIcon size={18} />}
@@ -1241,9 +1333,12 @@ function MessageBubble({
   onCopy, onDelete, onEdit, onRegenerate, onFeedback, onPin, onShare, onSpeak,
   contextMenuOpen, onContextMenuToggle, searchQuery
 }: MessageBubbleProps) {
-  const { text, draftIds } = message.role === 'assistant' 
-    ? parseDraftMarkers(message.content) 
+  const { text: withoutDrafts, draftIds } = message.role === 'assistant'
+    ? parseDraftMarkers(message.content)
     : { text: message.content, draftIds: [] as string[] };
+  const { text, approvalIds } = message.role === 'assistant'
+    ? parseApprovalMarkers(withoutDrafts)
+    : { text: withoutDrafts, approvalIds: [] as string[] };
 
   const timeDisplay = message.createdAt ? formatMessageTime(message.createdAt) : null;
 
@@ -1344,18 +1439,21 @@ function MessageBubble({
           </div>
         )}
         {draftIds.map(id => <DraftCard key={id} id={id} />)}
+        {approvalIds.map(id => <ApprovalCard key={id} id={id} />)}
         
         {/* Message Actions */}
         <div className="flex items-center gap-1 mt-1.5 ml-1">
           {/* Feedback */}
           <button 
             onClick={() => onFeedback('positive')}
+            aria-label="Good reply"
             className={`p-1.5 rounded-lg transition-colors ${message.feedback === 'positive' ? 'text-emerald-500 bg-emerald-500/10' : 'text-[var(--muted-foreground)] hover:text-emerald-500 hover:bg-[var(--muted)]'}`}
           >
             <ThumbsUpIcon size={12} />
           </button>
           <button 
             onClick={() => onFeedback('negative')}
+            aria-label="Bad reply"
             className={`p-1.5 rounded-lg transition-colors ${message.feedback === 'negative' ? 'text-red-500 bg-red-500/10' : 'text-[var(--muted-foreground)] hover:text-red-500 hover:bg-[var(--muted)]'}`}
           >
             <ThumbsDownIcon size={12} />
@@ -1364,13 +1462,13 @@ function MessageBubble({
           <div className="w-px h-3 bg-[var(--border)] mx-1" />
           
           {/* Quick actions - always visible on assistant messages */}
-          <button onClick={onCopy} className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
+          <button onClick={onCopy} aria-label="Copy reply" className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
             <CopyIcon size={12} />
           </button>
-          <button onClick={onRegenerate} className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
+          <button onClick={onRegenerate} aria-label="Try again" className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
             <RefreshIcon size={12} />
           </button>
-          <button onClick={onSpeak} className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
+          <button onClick={onSpeak} aria-label="Read aloud" className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
             <ForwardIcon size={12} />
           </button>
           
@@ -1416,6 +1514,55 @@ function ThinkingIndicator({ status }: { status?: string }) {
       <span>{label}</span>
       {seconds >= 2 && <span className="tabular-nums text-[11px] opacity-70">{seconds}s</span>}
     </div>
+  );
+}
+
+const HANDS_FREE_LABEL: Record<Exclude<HandsFreePhase, 'off'>, string> = {
+  listening: "Listening… just talk, and pause when you're done",
+  thinking: 'Thinking…',
+  speaking: 'Speaking…',
+};
+
+function HandsFreeBar({ phase, onStop }: { phase: Exclude<HandsFreePhase, 'off'>; onStop: () => void }) {
+  return (
+    <div role="status" className="flex items-center justify-between gap-3 mb-3 px-3 py-2 rounded-xl border border-violet-500/30 bg-violet-500/10">
+      <span className="flex items-center gap-2 text-xs">
+        <span className={`w-2 h-2 rounded-full bg-violet-500 ${phase === 'thinking' ? 'animate-pulse' : 'voice-pulse'}`} />
+        {HANDS_FREE_LABEL[phase]}
+      </span>
+      <Button onClick={onStop} variant="secondary" size="sm">End</Button>
+    </div>
+  );
+}
+
+/**
+ * Voice-first mode's main control: big, always in the same place, and its name says what pressing it
+ * does now (talk, interrupt, or stop listening).
+ */
+function TalkButton({ phase, speaking, onTalk, onInterrupt, onEnd }: {
+  phase: HandsFreePhase;
+  speaking: boolean;
+  onTalk: () => void;
+  onInterrupt: () => void;
+  onEnd: () => void;
+}) {
+  const talking = phase !== 'off';
+  const [label, hint, action] =
+    phase === 'speaking' || (!talking && speaking) ? ['Aura is speaking. Press to interrupt', 'Press to interrupt', onInterrupt]
+    : phase === 'listening' ? ['Listening. Press to stop talking to Aura', "Listening… pause when you're done", onEnd]
+    : phase === 'thinking' ? ['Aura is thinking. Press to stop talking to Aura', 'Thinking…', onEnd]
+    : ['Talk to Aura', 'Press to talk · Alt+T', onTalk];
+  return (
+    <button
+      onClick={action}
+      aria-label={label}
+      aria-keyshortcuts="Alt+T"
+      className={`w-full mb-3 rounded-2xl py-5 px-4 flex items-center justify-center gap-3 text-lg font-semibold transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-violet-400/60
+        ${talking || speaking ? 'bg-violet-600 text-white' : 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-lg shadow-violet-500/25'}`}
+    >
+      <span aria-hidden className={`w-3 h-3 rounded-full bg-white ${phase === 'listening' ? 'voice-pulse' : phase === 'thinking' ? 'animate-pulse' : ''}`} />
+      <span aria-hidden>{hint}</span>
+    </button>
   );
 }
 

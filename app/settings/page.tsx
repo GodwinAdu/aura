@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import Link from 'next/link';
 import { ArrowLeftIcon, SettingsIcon, CheckIcon, SunIcon, MoonIcon, MonitorIcon } from '../components/icons';
 import { Card, Button, Toggle, Badge, Modal } from '../components/ui';
@@ -200,6 +200,20 @@ function GeneralTab({ s, u }: { s: Record<string, any>; u: (k: string, v: any) =
   
   return (
     <>
+      <SettingsCard title="Accessibility" description="For anyone who prefers listening to reading, including people who can't see the screen. You can also just tell Aura: “turn on voice mode”.">
+        <SettingsRow label="Voice-first: Aura reads everything aloud">
+          <Toggle checked={s.voiceFirst === true} onChange={v=>u('voiceFirst',v)} label="Voice-first: Aura reads everything aloud" />
+        </SettingsRow>
+        <p className="text-xs text-[var(--muted-foreground)] -mt-1 mb-2">
+          Replies and Aura&apos;s own messages are spoken, written to be easy to listen to, and the chat shows one big
+          Talk button (or press Alt+T). Say &quot;repeat that&quot; to hear the last reply again, or &quot;goodbye&quot; to stop.
+          Press Escape to interrupt. Voice notes on WhatsApp get voice replies.
+        </p>
+        <SettingsRow label="Speaking speed">
+          <Select value={String(s.voiceSpeed ?? 1)} options={[['0.85','Slower'],['1','Normal'],['1.25','A bit faster'],['1.5','Fast'],['2','Very fast']]} onChange={v=>u('voiceSpeed',Number(v))} />
+        </SettingsRow>
+      </SettingsCard>
+
       <SettingsCard title="Appearance" description="Customize how Aura looks">
         <SettingsRow label="Theme">
           <ThemeToggle theme={theme} setTheme={setTheme} />
@@ -321,6 +335,10 @@ function IntegrationsTab({ s, u, google }: { s: Record<string, any>; u: (k: stri
         <CapabilityGroup title="">
           <CapRow label="Read messages" desc="View incoming messages and contacts" on={s.whatsapp_read} auto={false} onOn={()=>u('whatsapp_read',!s.whatsapp_read)} onAuto={null} />
           <CapRow label="Send messages" desc="Send texts, media, and templates" on={s.whatsapp_send} auto={false} onOn={()=>u('whatsapp_send',!s.whatsapp_send)} onAuto={null} risk />
+        </CapabilityGroup>
+        <CapabilityGroup title="Talk to Aura on WhatsApp">
+          <WhatsAppNumber value={String(s.whatsappNumber ?? '')} onSave={v => u('whatsappNumber', v)} />
+          <CapRow label="Send Aura's messages here too" desc="Check-ins, briefings and reminders also arrive on WhatsApp (for 24 hours after your last message there: WhatsApp's rule)" on={s.whatsappMirror !== false} auto={false} onOn={()=>u('whatsappMirror', s.whatsappMirror === false)} onAuto={null} />
         </CapabilityGroup>
       </IntegrationCard>
 
@@ -498,7 +516,7 @@ function SettingsCard({ title, description, children }: { title: string; descrip
   return (
     <Card className="p-5 space-y-4">
       <div>
-        <p className="text-sm font-semibold">{title}</p>
+        <h2 className="text-sm font-semibold">{title}</h2>
         <p className="text-xs text-[var(--muted-foreground)]">{description}</p>
       </div>
       {children}
@@ -506,10 +524,12 @@ function SettingsCard({ title, description, children }: { title: string; descrip
   );
 }
 
+/** A setting with its control; the label names the control for screen readers */
 function SettingsRow({ label, children }: { label: string; children: React.ReactNode }) {
+  const id = useId();
   return (
-    <div className="flex items-center justify-between gap-4 py-2">
-      <p className="text-[13px] font-medium">{label}</p>
+    <div role="group" aria-labelledby={id} className="flex items-center justify-between gap-4 py-2">
+      <p id={id} className="text-[13px] font-medium">{label}</p>
       {children}
     </div>
   );
@@ -543,6 +563,39 @@ function NumberInput({ value, onChange }: { value: number; onChange: (v: number)
         focus:outline-none focus:border-violet-500/50
       "
     />
+  );
+}
+
+/** The user's own WhatsApp number: messages from it are answered by Aura. Saved when the field loses focus */
+function WhatsAppNumber({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const save = () => {
+    const digits = draft.replace(/\D/g, '').replace(/^00/, '');
+    if (digits !== value) onSave(digits);
+    setDraft(digits);
+  };
+  return (
+    <div className="py-3">
+      <p className="text-sm font-medium">Your WhatsApp number</p>
+      <p className="text-xs text-[var(--muted-foreground)] mt-0.5 mb-2">
+        With country code. Messages and voice notes from this number go to Aura; nobody else&apos;s do.
+      </p>
+      <input
+        type="tel"
+        inputMode="tel"
+        value={draft}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        placeholder="233 24 123 4567"
+        className="
+          w-full max-w-xs px-3 py-2 text-sm rounded-lg
+          border border-[var(--border)] bg-[var(--muted)]/30
+          focus:outline-none focus:border-violet-500/50
+        "
+      />
+    </div>
   );
 }
 
@@ -674,9 +727,9 @@ function CapRow({ label, desc, on, auto, onOn, onAuto, risk }: {
         <p className="text-[9px] text-[var(--muted-foreground)]">{desc}</p>
       </div>
       <div className="flex gap-4 shrink-0">
-        <Toggle checked={on} onChange={onOn} size="sm" />
+        <Toggle checked={on} onChange={onOn} size="sm" label={label} />
         {onAuto ? (
-          <Toggle checked={auto} onChange={onAuto} size="sm" />
+          <Toggle checked={auto} onChange={onAuto} size="sm" label={`${label} without asking`} />
         ) : (
           <div className="w-8 h-4 rounded-full bg-[var(--border)]/30 opacity-30 cursor-not-allowed" />
         )}

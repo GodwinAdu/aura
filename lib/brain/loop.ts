@@ -8,7 +8,8 @@
  */
 
 import { createSessions, type Effort, type ModelSession, type Turn } from './model';
-import { AUTONOMOUS_NOTE, PERSONA, skillsFor } from './persona';
+import { AUTONOMOUS_NOTE, PERSONA, VOICE_NOTE, skillsFor } from './persona';
+import { getSettings } from '../settings';
 import { buildProfile } from './profile';
 import {
   LOAD_TOOLS, TOOL_GROUPS, loadToolsSpec, runTool, specsFor, statusFor, toolsForAutonomous, toolsForChat,
@@ -31,6 +32,8 @@ export interface RunOptions {
   onStatus?: (status: string) => void;
   signal?: AbortSignal;
   maxSteps?: number;
+  /** The reply will be heard (hands-free, a voice note); voice-first mode in Settings also turns this on */
+  voice?: boolean;
 }
 
 export interface ToolUse {
@@ -74,12 +77,14 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   const baseTools = autonomous ? toolsForAutonomous(options.extraTools) : toolsForChat(topic);
   let toolNames = baseTools;
 
-  const profile = await buildProfile(topic, EVERYTHING);
+  const [profile, settings] = await Promise.all([buildProfile(topic, EVERYTHING), getSettings()]);
   const skills = skillsFor(topic);
+  const heard = options.voice === true || settings.voiceFirst === true;
   const system = [
     PERSONA,
     skills.length > 0 && `SKILLS FOR THIS CONVERSATION\n${skills.join('\n\n')}`,
     autonomous && AUTONOMOUS_NOTE,
+    heard && VOICE_NOTE,
     profile.text,
   ].filter(Boolean).join('\n\n');
 

@@ -19,7 +19,7 @@ export const maxDuration = 300;
 const TIMEOUT_MS = 4 * 60_000;
 
 export async function POST(req: Request) {
-  let body: { input?: unknown; message?: unknown; threadId?: unknown };
+  let body: { input?: unknown; message?: unknown; threadId?: unknown; voice?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -54,6 +54,8 @@ export async function POST(req: Request) {
           threadId,
           input,
           signal: controller.signal,
+          // The reply will be read aloud (hands-free): written for the ear
+          voice: body.voice === true,
           onText: piece => send({ choices: [{ delta: { content: piece } }] }),
           onStatus: status => send({ status }),
         });

@@ -36,6 +36,11 @@ export const DEFAULT_SETTINGS = {
   currency: '',
   // UI
   theme: 'dark',
+  // Accessibility: voice-first (for people who can't see the screen well). Aura reads every reply and
+  // its own messages aloud, writes for the ear, and the chat offers one big "Talk to Aura" button
+  voiceFirst: false,
+  // How fast Aura speaks: 0.75 (slower) to 2 (much faster; screen-reader users often like fast)
+  voiceSpeed: 1,
   // Gmail permissions
   google_readInbox: true,
   google_sendEmail: true,
@@ -69,6 +74,10 @@ export const DEFAULT_SETTINGS = {
   // WhatsApp permissions
   whatsapp_read: true,
   whatsapp_send: false,
+  // Talk to Aura on WhatsApp: the user's own number (digits with country code), and whether what
+  // Aura sends on its own (check-ins, briefings, reminders) goes there too
+  whatsappNumber: '',
+  whatsappMirror: true,
   // Schedule
   timezone: 'Africa/Accra',
   morningBriefing: '07:00',

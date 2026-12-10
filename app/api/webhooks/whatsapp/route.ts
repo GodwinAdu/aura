@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { storageGet, storageSet } from '@/lib/storage';
+import { handleOwnerMessage, normalizeNumber, ownerNumber, type InboundMessage } from '@/lib/whatsapp';
 
 /**
  * WhatsApp Cloud API webhook. Open without signing in, so it checks Meta's credentials instead:
@@ -8,7 +9,13 @@ import { storageGet, storageSet } from '@/lib/storage';
  * - POST (messages) needs a valid X-Hub-Signature-256, made with WHATSAPP_APP_SECRET
  *   (Meta App Dashboard → App settings → Basic → App secret)
  * Without them, nobody can feed Aura fake WhatsApp messages.
+ *
+ * Messages from the user's own number are answered by Aura (after the response, since Meta resends
+ * webhooks it doesn't get a quick 200 for). Everyone else's are only stored.
  */
+
+// Answering can take a few minutes when Aura uses several tools
+export const maxDuration = 300;
 
 function sameText(a: string, b: string): boolean {
   const ba = Buffer.from(a);
@@ -50,6 +57,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
 
+  const owner = await ownerNumber();
+  const forAura: InboundMessage[] = [];
+
   // Extract messages from webhook payload
   const entries = body?.entry || [];
   for (const entry of entries) {
@@ -60,6 +70,10 @@ export async function POST(req: NextRequest) {
       const contacts = change.value?.contacts || [];
 
       for (const msg of messages) {
+        if (owner && normalizeNumber(msg.from) === owner) {
+          forAura.push(msg);
+          continue;
+        }
         const stored = {
           id: msg.id,
           from: msg.from,
@@ -91,6 +105,14 @@ export async function POST(req: NextRequest) {
         }
       }
     }
+  }
+
+  if (forAura.length > 0) {
+    after(async () => {
+      for (const msg of forAura) {
+        await handleOwnerMessage(msg).catch((err) => console.error('[WhatsApp] Could not answer:', (err as Error).message));
+      }
+    });
   }
 
   return NextResponse.json({ received: true });

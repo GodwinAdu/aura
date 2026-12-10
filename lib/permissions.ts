@@ -190,7 +190,15 @@ const SETTING_NAMES: Record<string, string> = {
   plaid_read: 'Access banking data',
 };
 
-export type PermissionResult = { allowed: true } | { allowed: false; error: string; blocked: true; setting?: string };
+export type PermissionResult =
+  | { allowed: true }
+  | {
+    allowed: false; error: string; blocked: true; setting?: string;
+    /** Allowed when the user asks, just not on Aura's own: the step can wait for their OK */
+    askFirst?: true;
+    /** What the step is ("Deleting emails") */
+    label?: string;
+  };
 
 /** The run a tool is called for, from Kernova's tool context */
 export interface RunContext {
@@ -233,7 +241,14 @@ export function decide(settings: Settings, service: Service, action: string, ctx
   }
 
   if (autonomous && rule.auto && !on(rule.auto)) {
-    return deny(rule.auto, `${rule.label} without asking you first is turned off, so I'll leave this for you.`);
+    return {
+      allowed: false,
+      blocked: true,
+      setting: rule.auto,
+      error: `${rule.label} without asking you first is turned off, so I'll leave this for you.`,
+      askFirst: true,
+      label: rule.label,
+    };
   }
 
   return { allowed: true };

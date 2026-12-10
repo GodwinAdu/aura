@@ -36,6 +36,11 @@ export const DEFAULT_SETTINGS = {
   currency: '',
   // UI
   theme: 'dark',
+  // Accessibility: voice-first (for people who can't see the screen well). Aura reads every reply and
+  // its own messages aloud, writes for the ear, and the chat offers one big "Talk to Aura" button
+  voiceFirst: false,
+  // How fast Aura speaks: 0.75 (slower) to 2 (much faster; screen-reader users often like fast)
+  voiceSpeed: 1,
   // Gmail permissions
   google_readInbox: true,
   google_sendEmail: true,

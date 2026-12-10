@@ -20,6 +20,7 @@ export default defineTool({
 
 WHAT YOU CAN CHANGE:
 - userName, userEmail, language (e.g., "en", "es", "fr")
+- voiceFirst (true/false): "voice mode", "read everything to me", "I can't see the screen well": you read every reply and your own messages aloud, written for the ear. voiceSpeed: 0.85 slower, 1 normal, 1.25, 1.5, 2 very fast ("speak faster/slower")
 - responseStyle ("casual", "professional", "concise"), maxResponseLength ("short", "medium", "long")
 - theme ("dark", "light", "auto")
 - timezone (e.g., "Africa/Accra", "America/New_York")

@@ -138,9 +138,11 @@ interface ToggleProps {
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   size?: 'sm' | 'md';
+  /** What it turns on or off, for screen readers */
+  label?: string;
 }
 
-export function Toggle({ checked, onChange, disabled, size = 'md' }: ToggleProps) {
+export function Toggle({ checked, onChange, disabled, size = 'md', label }: ToggleProps) {
   const sizes = {
     sm: { track: 'w-8 h-4', thumb: 'w-3 h-3', translate: 'translate-x-4' },
     md: { track: 'w-11 h-6', thumb: 'w-5 h-5', translate: 'translate-x-5' },
@@ -152,6 +154,7 @@ export function Toggle({ checked, onChange, disabled, size = 'md' }: ToggleProps
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`

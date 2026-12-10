@@ -14,6 +14,7 @@
 import { getSettings } from './settings';
 import { storageGet, storageSet } from './storage';
 import { transcribeAudio } from './transcribe';
+import { synthesize } from './speech';
 import { configured } from './integrations';
 
 const GRAPH = 'https://graph.facebook.com/v18.0';
@@ -91,6 +92,46 @@ export async function sendWhatsAppText(to: string, markdown: string): Promise<bo
     }
   }
   return true;
+}
+
+/**
+ * Sends Aura's reply as a voice note (for a voice note, so someone who can't read the screen gets an
+ * answer they can hear). False when no voice service makes a format WhatsApp plays (OGG/Opus, MP3).
+ */
+export async function sendWhatsAppVoice(to: string, markdown: string): Promise<boolean> {
+  if (!whatsappConfigured() || !to) return false;
+  const settings = await getSettings();
+  const speech = await synthesize(markdown, { formats: ['opus', 'mp3'], speed: Number(settings.voiceSpeed) || 1 });
+  if (!speech.ok) return false;
+  try {
+    const audio = new Blob([await new Response(speech.body).arrayBuffer()], { type: speech.type });
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', speech.type);
+    form.append('file', audio, speech.format === 'opus' ? 'aura.ogg' : 'aura.mp3');
+    const upload = await fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_ID}/media`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` },
+      body: form,
+      signal: AbortSignal.timeout(60_000),
+    });
+    const { id } = await upload.json().catch(() => ({})) as { id?: string };
+    if (!upload.ok || !id) {
+      console.error(`[WhatsApp] Voice upload failed (${upload.status})`);
+      return false;
+    }
+    const sent = await fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_ID}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'audio', audio: { id } }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!sent.ok) console.error(`[WhatsApp] Voice send failed (${sent.status})`);
+    return sent.ok;
+  } catch (err) {
+    console.error('[WhatsApp] Voice reply failed:', (err as Error).message);
+    return false;
+  }
 }
 
 /** Marks a message read (blue ticks), so the user sees Aura got it */
@@ -189,9 +230,11 @@ export async function handleOwnerMessage(msg: InboundMessage): Promise<boolean> 
 
   // Imported here: the agent loop pulls in every tool, which this module's other users don't need
   const { chatTurn } = await import('./brain/chat');
+  // A voice note gets a spoken answer, written for the ear (text when no voice can be made)
+  const spoken = input.startsWith('🎤');
   try {
-    const result = await chatTurn({ threadId: 'main-chat', input, signal: AbortSignal.timeout(4 * 60_000) });
-    await sendWhatsAppText(owner, result.reply);
+    const result = await chatTurn({ threadId: 'main-chat', input, voice: spoken, signal: AbortSignal.timeout(4 * 60_000) });
+    if (!spoken || !await sendWhatsAppVoice(owner, result.reply)) await sendWhatsAppText(owner, result.reply);
   } catch (err) {
     console.error('[WhatsApp] Reply failed:', (err as Error).message);
     await sendWhatsAppText(owner, "Sorry, I couldn't answer that just now. Try again in a moment?");

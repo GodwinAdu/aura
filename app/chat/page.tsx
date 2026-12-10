@@ -8,6 +8,7 @@ import { DraftCard } from '../draft-card';
 import { parseApprovalMarkers, parseDraftMarkers } from '@/lib/draft-markers';
 import { ApprovalCard } from '../approval-card';
 import { speak, stopSpeaking as stopVoice, useHandsFree, type HandsFreePhase } from './voice';
+import { speechText } from '@/lib/speech-text';
 import { Composer } from './composer';
 import { Markdown } from '../components/markdown';
 import { readAgentStream, replyErrorMessage } from '@/lib/agent-stream';
@@ -57,6 +58,20 @@ export default function ChatPage() {
   const [streamingContent, setStreamingContent] = useState('');
   // What Aura is doing right now ("Checking your inbox…"), while a tool runs
   const [agentStatus, setAgentStatus] = useState('');
+  // Voice-first (Settings → Accessibility, or "turn on voice mode" to Aura): replies read aloud
+  const { data: voiceSettings } = useQuery({
+    queryKey: ['voice-settings'],
+    queryFn: async () => {
+      const res = await fetch('/api/settings');
+      const s = res.ok ? await res.json() : {};
+      return { voiceFirst: s.voiceFirst === true, voiceSpeed: Number(s.voiceSpeed) || 1 };
+    },
+    refetchInterval: 30_000,
+  });
+  const voiceFirst = voiceSettings?.voiceFirst ?? false;
+  const voiceSpeed = voiceSettings?.voiceSpeed ?? 1;
+  /** What screen readers announce (new replies, what Aura is doing) */
+  const [announcement, setAnnouncement] = useState('');
   const [loaded, setLoaded] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -158,9 +173,11 @@ export default function ChatPage() {
 
   // ─── Text-to-Speech ──────────────────────────────────
   // Aura's natural voice (/api/speak), or the browser's own when that isn't set up
+  const voiceSpeedRef = useRef(1);
+  useEffect(() => { voiceSpeedRef.current = voiceSpeed; }, [voiceSpeed]);
   const speakMessage = useCallback((text: string) => {
     setIsSpeaking(true);
-    speak(text).finally(() => setIsSpeaking(false));
+    speak(text, voiceSpeedRef.current).finally(() => setIsSpeaking(false));
   }, []);
 
   const stopSpeaking = useCallback(() => {
@@ -594,7 +611,8 @@ export default function ChatPage() {
       const res = await fetch('/api/agents/assistant/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
-        body: JSON.stringify({ input: messageContent, threadId: currentThread }),
+        // Spoken turns (hands-free) get replies written for the ear
+        body: JSON.stringify({ input: messageContent, threadId: currentThread, voice: !typed }),
         signal: abortControllerRef.current.signal,
       });
 
@@ -649,7 +667,47 @@ export default function ChatPage() {
   }, [input, attachments, currentThread, refetchThreads]);
 
   // Hands-free: listen, send what was said, read the reply aloud, listen again
-  const handsFree = useHandsFree(sendMessage, useCallback((message: string) => showToast(message, 'error'), [showToast]));
+  const handsFree = useHandsFree(sendMessage, useCallback((message: string) => showToast(message, 'error'), [showToast]), voiceSpeed);
+  const handsFreeOn = handsFree.phase !== 'off';
+
+  // New replies from Aura: read aloud in voice-first mode, announced to screen readers otherwise.
+  // Hands-free reads its own replies; messages already there when the chat opened aren't repeated
+  const seenIds = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!loaded) return;
+    if (seenIds.current === null) {
+      seenIds.current = new Set(messages.map(m => m.id));
+      return;
+    }
+    const fresh = messages.filter(m => !seenIds.current!.has(m.id));
+    fresh.forEach(m => seenIds.current!.add(m.id));
+    // Only replies that just arrived (not an older conversation being opened)
+    const reply = fresh.filter(m => m.role === 'assistant' && (!m.createdAt || Date.now() - Date.parse(m.createdAt) < 120_000)).at(-1);
+    if (!reply || handsFreeOn) return;
+    if (voiceFirst) speakMessage(reply.content);
+    else setAnnouncement(`Aura: ${speechText(reply.content).slice(0, 600)}`);
+  }, [messages, loaded, voiceFirst, handsFreeOn, speakMessage]);
+
+  // What Aura is doing, for screen readers ("Checking your inbox…")
+  useEffect(() => {
+    if (agentStatus) setAnnouncement(agentStatus);
+  }, [agentStatus]);
+
+  // Keyboard: Alt+T talks (or stops talking), Escape stops Aura speaking
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 't' || e.key === 'T')) {
+        e.preventDefault();
+        if (handsFreeOn) handsFree.stop();
+        else void handsFree.start();
+      } else if (e.key === 'Escape' && (isSpeaking || handsFree.phase === 'speaking')) {
+        stopVoice();
+        setIsSpeaking(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handsFree, handsFreeOn, isSpeaking]);
 
   const stopGeneration = useCallback(() => {
     if (abortControllerRef.current) {
@@ -855,8 +913,11 @@ export default function ChatPage() {
           )}
         </header>
 
+        {/* For screen readers: new replies and what Aura is doing */}
+        <div aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</div>
+
         {/* Messages */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin">
+        <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin" role="region" aria-label="Conversation with Aura">
           <div className="mx-auto max-w-3xl px-4 py-6 space-y-4">
             {/* Pinned Messages */}
             {messages.some(m => m.pinned) && (
@@ -1035,8 +1096,19 @@ export default function ChatPage() {
               </div>
             )}
 
+            {/* Voice-first: one big button to talk, interrupt, or stop */}
+            {voiceFirst && (
+              <TalkButton
+                phase={handsFree.phase}
+                speaking={isSpeaking}
+                onTalk={() => { void handsFree.start(); }}
+                onInterrupt={() => { stopVoice(); setIsSpeaking(false); }}
+                onEnd={handsFree.stop}
+              />
+            )}
+
             {/* Hands-free conversation */}
-            {handsFree.phase !== 'off' && <HandsFreeBar phase={handsFree.phase} onStop={handsFree.stop} />}
+            {!voiceFirst && handsFreeOn && <HandsFreeBar phase={handsFree.phase as Exclude<HandsFreePhase, 'off'>} onStop={handsFree.stop} />}
 
             {/* Voice Recording Indicator */}
             {isRecording && (
@@ -1374,12 +1446,14 @@ function MessageBubble({
           {/* Feedback */}
           <button 
             onClick={() => onFeedback('positive')}
+            aria-label="Good reply"
             className={`p-1.5 rounded-lg transition-colors ${message.feedback === 'positive' ? 'text-emerald-500 bg-emerald-500/10' : 'text-[var(--muted-foreground)] hover:text-emerald-500 hover:bg-[var(--muted)]'}`}
           >
             <ThumbsUpIcon size={12} />
           </button>
           <button 
             onClick={() => onFeedback('negative')}
+            aria-label="Bad reply"
             className={`p-1.5 rounded-lg transition-colors ${message.feedback === 'negative' ? 'text-red-500 bg-red-500/10' : 'text-[var(--muted-foreground)] hover:text-red-500 hover:bg-[var(--muted)]'}`}
           >
             <ThumbsDownIcon size={12} />
@@ -1388,13 +1462,13 @@ function MessageBubble({
           <div className="w-px h-3 bg-[var(--border)] mx-1" />
           
           {/* Quick actions - always visible on assistant messages */}
-          <button onClick={onCopy} className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
+          <button onClick={onCopy} aria-label="Copy reply" className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
             <CopyIcon size={12} />
           </button>
-          <button onClick={onRegenerate} className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
+          <button onClick={onRegenerate} aria-label="Try again" className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
             <RefreshIcon size={12} />
           </button>
-          <button onClick={onSpeak} className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
+          <button onClick={onSpeak} aria-label="Read aloud" className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors">
             <ForwardIcon size={12} />
           </button>
           
@@ -1458,6 +1532,37 @@ function HandsFreeBar({ phase, onStop }: { phase: Exclude<HandsFreePhase, 'off'>
       </span>
       <Button onClick={onStop} variant="secondary" size="sm">End</Button>
     </div>
+  );
+}
+
+/**
+ * Voice-first mode's main control: big, always in the same place, and its name says what pressing it
+ * does now (talk, interrupt, or stop listening).
+ */
+function TalkButton({ phase, speaking, onTalk, onInterrupt, onEnd }: {
+  phase: HandsFreePhase;
+  speaking: boolean;
+  onTalk: () => void;
+  onInterrupt: () => void;
+  onEnd: () => void;
+}) {
+  const talking = phase !== 'off';
+  const [label, hint, action] =
+    phase === 'speaking' || (!talking && speaking) ? ['Aura is speaking. Press to interrupt', 'Press to interrupt', onInterrupt]
+    : phase === 'listening' ? ['Listening. Press to stop talking to Aura', "Listening… pause when you're done", onEnd]
+    : phase === 'thinking' ? ['Aura is thinking. Press to stop talking to Aura', 'Thinking…', onEnd]
+    : ['Talk to Aura', 'Press to talk · Alt+T', onTalk];
+  return (
+    <button
+      onClick={action}
+      aria-label={label}
+      aria-keyshortcuts="Alt+T"
+      className={`w-full mb-3 rounded-2xl py-5 px-4 flex items-center justify-center gap-3 text-lg font-semibold transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-violet-400/60
+        ${talking || speaking ? 'bg-violet-600 text-white' : 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-lg shadow-violet-500/25'}`}
+    >
+      <span aria-hidden className={`w-3 h-3 rounded-full bg-white ${phase === 'listening' ? 'voice-pulse' : phase === 'thinking' ? 'animate-pulse' : ''}`} />
+      <span aria-hidden>{hint}</span>
+    </button>
   );
 }
 

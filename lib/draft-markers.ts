@@ -15,3 +15,13 @@ export function parseDraftMarkers(text: string): { text: string; draftIds: strin
   });
   return { text: cleaned.replace(/\n{3,}/g, '\n\n').trim(), draftIds };
 }
+
+/** Splits a message into its text and the actions waiting for the user's OK that it shows */
+export function parseApprovalMarkers(text: string): { text: string; approvalIds: string[] } {
+  const approvalIds: string[] = [];
+  const cleaned = text.replace(/\[\[approval:([A-Za-z0-9_-]{6,})\]\]/g, (_, id: string) => {
+    approvalIds.push(id);
+    return '';
+  });
+  return { text: cleaned.replace(/\n{3,}/g, '\n\n').trim(), approvalIds };
+}

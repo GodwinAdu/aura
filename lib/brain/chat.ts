@@ -20,6 +20,8 @@ export async function chatTurn(options: {
   onText?: (piece: string) => void;
   onStatus?: (status: string) => void;
   signal?: AbortSignal;
+  /** The reply will be heard, not read (hands-free, voice notes) */
+  voice?: boolean;
 }): Promise<RunResult & { reply: string }> {
   const [history, settings] = await Promise.all([loadHistory(options.threadId), getSettings()]);
   const store = settings.storeConversations !== false;
@@ -32,6 +34,7 @@ export async function chatTurn(options: {
     signal: options.signal,
     onText: options.onText,
     onStatus: options.onStatus,
+    voice: options.voice,
   });
 
   const reply = result.text.trim() || "I'm here. Could you say that another way?";

@@ -5,9 +5,9 @@ import { namedDate } from '../../lib/time';
 
 export default defineTool({
   name: 'day-log',
-  description: `The user's day journal: what they're doing, ate, felt, who they saw, wins, worries, plans. Use "add" (quietly, without announcing it) whenever they tell you something about their day, one entry per thing. Use "today" or "day" to see what they've shared, before asking about their day or reflecting on it. "week" shows the last 7 days.`,
+  description: `The user's day journal: what they're doing, ate, felt, who they saw, wins, worries, plans. Use "add" (quietly, without announcing it) whenever they tell you something about their day, one entry per thing. Use "today" or "day" to see what they've shared, before asking about their day or reflecting on it. "week" shows the last 7 days; "insights" gives patterns across them (energy by day, habits, moods, spending, wins and worries).`,
   parameters: {
-    action: { type: 'string', description: 'add (default), today, day, week, followups, or remove', required: false, enum: ['add', 'today', 'day', 'week', 'followups', 'remove'] },
+    action: { type: 'string', description: 'add (default), today, day, week, insights, followups, or remove', required: false, enum: ['add', 'today', 'day', 'week', 'insights', 'followups', 'remove'] },
     text: { type: 'string', description: 'For add: what happened, in a short sentence, in their words where possible ("Lunch with Ama at Chez Clarisse; waakye")', required: false },
     kind: { type: 'string', description: `For add: ${DAY_LOG_KINDS.join(', ')}`, required: false, enum: [...DAY_LOG_KINDS] },
     followUp: { type: 'boolean', description: 'For add: true for something coming up you should ask about later (an interview, a doctor visit, a hard conversation)', required: false },
@@ -42,6 +42,14 @@ export default defineTool({
       const pending = await pendingFollowUps();
       await markFollowedUp(pending.map(e => e.id));
       return { toAskAbout: pending.map(e => ({ date: e.date, time: e.time, text: e.text })) };
+    }
+    if (act === 'insights') {
+      const { weekInsights } = await import('../../lib/insights');
+      const i = await weekInsights({ days: 7 });
+      return {
+        from: i.from, to: i.to, observations: i.observations,
+        days: i.days, journal: i.journal, mood: i.mood, habits: i.habits, money: i.money,
+      };
     }
     if (act === 'remove') {
       if (!id) return { error: 'id is required to remove an entry' };

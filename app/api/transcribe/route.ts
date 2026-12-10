@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { chatTargets } from '@/lib/llm';
+import { canTranscribe, transcribeAudio } from '@/lib/transcribe';
 
 /**
  * POST /api/transcribe - Transcribe audio to text with Whisper: OpenAI's, or FreeLLMAPI's free
@@ -9,10 +9,7 @@ import { chatTargets } from '@/lib/llm';
  * Returns: { text: string }
  */
 export async function POST(req: NextRequest) {
-  const targets = chatTargets({ openaiModel: 'whisper-1' })
-    .map(t => ({ ...t, url: t.url.replace(/chat\/completions$/, 'audio/transcriptions') }));
-
-  if (targets.length === 0) {
+  if (!canTranscribe()) {
     return NextResponse.json({
       error: 'Voice transcription not configured. Add OPENAI_API_KEY, or connect FreeLLMAPI (FREELLMAPI_API_KEY).'
     }, { status: 503 });
@@ -37,42 +34,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Audio file too large (max 25MB)' }, { status: 400 });
     }
 
-    // The first service that transcribes it wins
-    let lastError = 'Unknown error';
-    for (const target of targets) {
-      const whisperFormData = new FormData();
-      whisperFormData.append('file', audioFile, audioFile.name || 'audio.webm');
-      whisperFormData.append('model', target.name === 'openai' ? 'whisper-1' : 'auto');
-      whisperFormData.append('response_format', 'json');
-
-      const response = await fetch(target.url, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${target.key}` },
-        body: whisperFormData,
-      }).catch((err: Error) => {
-        lastError = err.message;
-        return null;
-      });
-      if (!response) continue;
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        lastError = error.error?.message || `${target.name} answered ${response.status}`;
-        console.error(`[Transcribe] ${target.name} error:`, lastError);
-        continue;
-      }
-
-      const result = await response.json();
-      return NextResponse.json({
-        text: result.text || '',
-        duration: result.duration,
-      });
+    try {
+      return NextResponse.json(await transcribeAudio(audioFile, audioFile.name || 'audio.webm'));
+    } catch (err) {
+      return NextResponse.json({ error: 'Transcription failed', details: (err as Error).message }, { status: 502 });
     }
-
-    return NextResponse.json({
-      error: 'Transcription failed',
-      details: lastError,
-    }, { status: 502 });
   } catch (err) {
     console.error('[Transcribe] Error:', err);
     return NextResponse.json({ error: 'Failed to process audio' }, { status: 500 });

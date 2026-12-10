@@ -48,7 +48,7 @@ function kindOf(value: unknown): DayLogKind {
 export async function addDayEntry(input: { text: string; kind?: string; followUp?: boolean; now?: Date }): Promise<DayLogEntry> {
   const now = input.now ?? new Date();
   const local = localParts(await zone(), now);
-  return log.add({
+  const entry = await log.add({
     date: local.date,
     time: local.time,
     kind: kindOf(input.kind),
@@ -56,6 +56,10 @@ export async function addDayEntry(input: { text: string; kind?: string; followUp
     ...(input.followUp && { followUp: true }),
     at: now.toISOString(),
   });
+  // Time with someone the user cares about: note when they last caught up
+  const { noteTimeTogether } = await import('./people');
+  await noteTimeTogether(entry).catch(() => []);
+  return entry;
 }
 
 /** Entries for a local date (default today), oldest first */

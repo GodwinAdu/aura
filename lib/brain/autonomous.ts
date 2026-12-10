@@ -10,6 +10,8 @@
 
 import { runAgent, type RunResult } from './loop';
 import { loadHistory } from './history';
+import { unannouncedApprovals } from '../approvals';
+import { messageUser } from '../chat-post';
 
 const running = new Set<string>();
 
@@ -33,6 +35,19 @@ export async function runAutonomous(options: { name: string; goal: string; extra
     });
     const used = result.tools.map(t => t.name).join(', ') || 'no tools';
     console.log(`  [aura] ${options.name}: ${result.text.replace(/\s+/g, ' ').slice(0, 120)} (${used}, ${Math.round((Date.now() - started) / 1000)}s)`);
+
+    // Steps saved for the user's OK that no message showed yet: show them now
+    const waiting = await unannouncedApprovals();
+    if (waiting.length > 0) {
+      const what = waiting.length === 1 ? waiting[0].summary : `${waiting.length} things`;
+      await messageUser({
+        content: waiting.length === 1 ? "I'd like to do this, if you're okay with it:" : "A few things I'd like to do, if you're okay with them:",
+        title: 'Aura needs your OK',
+        body: what,
+        tag: 'approvals',
+        trigger: options.name,
+      });
+    }
     return result;
   } finally {
     running.delete(options.name);

@@ -1,6 +1,11 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  // Kernova Cloud then runs Next.js's own server.js (kernova start, CLI 1.5.0 or later), and the
+  // image keeps only the files the app uses from next, without the SWC compilers. The rewrites
+  // below are saved at build time: KERNOVA_URL there, else localhost:4555, where kernova start
+  // runs the agents.
+  output: 'standalone',
   // Proxy agent API requests to Kernova backend in development.
   // In production on Kernova Cloud, the gateway handles this routing.
   async rewrites() {

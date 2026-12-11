@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@kernova/cli": "^1.4.0",
+    "@kernova/cli": "^1.5.0",
     "@kernova/core": "^2.2.0",
     "@kernova/framework": "^2.2.0",
     "@tailwindcss/postcss": "^4",

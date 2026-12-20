@@ -8,7 +8,7 @@
  */
 
 import { createSessions, type Effort, type ModelSession, type Turn } from './model';
-import { AUTONOMOUS_NOTE, PERSONA, VOICE_NOTE, skillsFor } from './persona';
+import { AUTONOMOUS_NOTE, LOAD_SKILL, PERSONA, VOICE_NOTE, loadSkill, loadSkillSpec, skillCatalog } from './persona';
 import { getSettings } from '../settings';
 import { buildProfile } from './profile';
 import {
@@ -70,7 +70,7 @@ const EVERYTHING = [...new Set(Object.values(TOOL_GROUPS).flatMap(g => g.tools))
 export async function runAgent(options: RunOptions): Promise<RunResult> {
   const autonomous = options.mode === 'autonomous';
   const history = options.history ?? [];
-  // Words from the message and the last exchange decide which tools, skills and memories come in
+  // Words from the message and the last exchange decide which tools and memories come in
   const topic = [options.input, ...history.slice(-2).map(t => t.content.slice(0, 500))].join('\n');
 
   const loaded = new Set<string>();
@@ -78,11 +78,11 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   let toolNames = baseTools;
 
   const [profile, settings] = await Promise.all([buildProfile(topic, EVERYTHING), getSettings()]);
-  const skills = skillsFor(topic);
   const heard = options.voice === true || settings.voiceFirst === true;
   const system = [
     PERSONA,
-    skills.length > 0 && `SKILLS FOR THIS CONVERSATION\n${skills.join('\n\n')}`,
+    // Names and descriptions only; the model loads a skill's instructions with load-skill
+    skillCatalog(),
     autonomous && AUTONOMOUS_NOTE,
     heard && VOICE_NOTE,
     profile.text,
@@ -121,6 +121,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   for (; steps < maxSteps; steps++) {
     const specs: ToolSpec[] = specsFor(toolNames);
     if (!autonomous && loaded.size < Object.keys(TOOL_GROUPS).length) specs.push(loadToolsSpec(loaded));
+    specs.push(loadSkillSpec);
 
     let result;
     try {
@@ -147,6 +148,10 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         toolNames = [...new Set([...toolNames, ...(autonomous ? toolsForAutonomous(wanted.flatMap(g => TOOL_GROUPS[g].tools)) : toolsForChat(topic, loaded))])];
         options.onStatus?.(statusFor(call.name, call.args));
         outputs.push({ call, output: wanted.length ? `Loaded: ${wanted.join(', ')}. Their tools are available now.` : 'No such group.' });
+        continue;
+      }
+      if (call.name === LOAD_SKILL) {
+        outputs.push({ call, output: loadSkill(call.args.name) });
         continue;
       }
       if (call.argumentsError) {

@@ -151,7 +151,7 @@ export default defineTool({
         // WhatsApp Cloud API uses webhooks for incoming messages.
         // This action reads from local storage where webhook messages are stored.
         try {
-          const { storageGet } = await import('@/lib/storage');
+          const { storageGet } = await import('../../lib/storage');
           const stored = await storageGet<any[]>('whatsapp_messages');
           const limit = (maxResults as number) || 10;
 
@@ -184,7 +184,7 @@ export default defineTool({
       case 'getContacts': {
         // WhatsApp doesn't have a "list contacts" API — contacts are built from conversations
         try {
-          const { storageGet } = await import('@/lib/storage');
+          const { storageGet } = await import('../../lib/storage');
           const contacts = await storageGet<any[]>('whatsapp_contacts');
 
           if (!contacts || contacts.length === 0) {

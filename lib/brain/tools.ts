@@ -66,7 +66,6 @@ import trackHabit from '../../agents/tools/track-habit';
 import twilio from '../../agents/tools/twilio';
 import voiceMemo from '../../agents/tools/voice-memo';
 import weather from '../../agents/tools/weather';
-import webSearch from '../../agents/tools/web-search';
 import whatsapp from '../../agents/tools/whatsapp';
 import youtubeMusic from '../../agents/tools/youtube-music';
 import approvals from '../../agents/tools/approvals';
@@ -85,20 +84,50 @@ const ALL: AuraTool[] = [
   googleTasks, homeAssistant, inbox, lifeAutomation, lifeIntelligence, linear, location, logExpense, manageCalendar,
   manageContacts, manageDocuments, manageGoals, manageRules, manageSettings, moodJournal, news, notifyUser, notion,
   photos, plaid, saveNote, scheduledMessages, scripture, searchNotes, sendEmail, setReminder, slack, smartSummary,
-  spotify, temporalIntelligence, timeZone, todoist, trackHabit, twilio, voiceMemo, weather, webSearch, whatsapp,
+  spotify, temporalIntelligence, timeZone, todoist, trackHabit, twilio, voiceMemo, weather, whatsapp,
   youtubeMusic, approvals,
 ] as AuraTool[];
 
-const BY_NAME = new Map(ALL.map(t => [t.name, t]));
+/** Kernova's own tools: free web search, and reading a page as text. Run by Kernova (ToolRunContext.useTool) */
+const BUILT_IN: AuraTool[] = [
+  {
+    name: 'web-search',
+    description: 'Search the web for current, real-time information. Returns titles, URLs, and content snippets.',
+    parameters: { query: { type: 'string', description: 'The search query', required: true } },
+    execute: ({ query }, ctx) => ctx.useTool('web-search', { query }),
+  },
+  {
+    name: 'web-read',
+    description: 'Read a web page as clean text: a search result worth reading in full, or a link the user sent.',
+    parameters: { url: { type: 'string', description: 'The address of the page', required: true } },
+    execute: ({ url }, ctx) => ctx.useTool('web-read', { url }),
+  },
+];
+
+const BY_NAME = new Map([...ALL, ...BUILT_IN].map(t => [t.name, t]));
 
 /** Always offered: what a caring personal assistant reaches for in almost any conversation */
 export const CORE_TOOLS = [
   'save-note', 'search-notes', 'manage-rules', 'day-log', 'set-reminder', 'background-task',
-  'google-calendar', 'gmail', 'web-search', 'weather', 'calculate', 'time-zone', 'manage-settings', 'approvals',
+  'google-calendar', 'gmail', 'web-search', 'web-read', 'weather', 'calculate', 'time-zone', 'manage-settings', 'approvals',
 ];
+
+/**
+ * The everyday tools on free models, whose free tiers count tokens per minute (Groq: 8,000). The
+ * rest of CORE_TOOLS come in with the words that call for them, or with load-tools.
+ */
+export const LEAN_TOOLS = ['save-note', 'search-notes', 'manage-rules', 'day-log', 'set-reminder', 'web-search', 'web-read', 'weather'];
+
+/** What a run with nobody waiting also needs on free models */
+const LEAN_AUTONOMOUS_TOOLS = [...LEAN_TOOLS, 'companion-context', 'notify-user'];
 
 /** Groups the model can load, and the words in a request that load them up front */
 export const TOOL_GROUPS: Record<string, { tools: string[]; words: RegExp; about: string }> = {
+  everyday: {
+    tools: ['background-task', 'calculate', 'time-zone', 'manage-settings', 'approvals'],
+    words: /\d\s*[-+*x×/÷%]|\b(times|plus|minus|divided|percent|calculate|how much|time ?zones?|time in|every|later|settings?|turn (it |this |that )?(on|off)|autonomous|permissions?|approv\w*|go ahead)\b/i,
+    about: 'Work done later or on repeat, exact sums, time zones, Aura\'s settings, and actions waiting for a yes or no',
+  },
   email: {
     tools: ['gmail', 'inbox', 'draft-reply', 'send-email', 'draft-message'],
     words: /\b(e-?mails?|inbox|mail|repl(y|ies)|unread|newsletter|archive|draft|forward|send)\b/i,
@@ -140,7 +169,7 @@ export const TOOL_GROUPS: Record<string, { tools: string[]; words: RegExp; about
     about: 'Smart home, music, places nearby, photos',
   },
   knowledge: {
-    tools: ['web-search', 'news', 'smart-summary'],
+    tools: ['web-search', 'web-read', 'news', 'smart-summary'],
     words: /\b(news|latest|headlines|research|look up|search|what is|who is|explain|summari[sz]e)\b/i,
     about: 'Web research, news, summaries',
   },
@@ -175,12 +204,14 @@ export function groupsFor(text: string): string[] {
 }
 
 /** The tools for a chat request: core, the groups its words call for, and groups loaded earlier */
-export function toolsForChat(text: string, loadedGroups: Iterable<string> = []): string[] {
+export function toolsForChat(text: string, loadedGroups: Iterable<string> = [], lean = false): string[] {
   const groups = new Set([...groupsFor(text), ...loadedGroups]);
-  return usable([...CORE_TOOLS, ...[...groups].flatMap(g => TOOL_GROUPS[g]?.tools ?? [])]);
+  return usable([...(lean ? LEAN_TOOLS : CORE_TOOLS), ...[...groups].flatMap(g => TOOL_GROUPS[g]?.tools ?? [])]);
 }
 
-export function toolsForAutonomous(extra: string[] = []): string[] {
+/** The tools for a run with nobody waiting. Lean: the everyday ones and what the job's words call for */
+export function toolsForAutonomous(extra: string[] = [], lean?: { job: string }): string[] {
+  if (lean) return usable([...LEAN_AUTONOMOUS_TOOLS, ...groupsFor(lean.job).flatMap(g => TOOL_GROUPS[g].tools), ...extra]);
   return usable([...AUTONOMOUS_TOOLS, ...extra]);
 }
 
@@ -241,6 +272,8 @@ export interface ToolRunContext {
   autonomous: boolean;
   trigger?: string;
   log?: (message: string) => void;
+  /** Runs one of Kernova's built-in tools */
+  useTool?: (name: string, params: Record<string, unknown>) => Promise<unknown>;
 }
 
 /** Runs a tool the model asked for; errors come back as `{ error }` for the model to read */
@@ -248,7 +281,7 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
   const tool = BY_NAME.get(name);
   if (!tool) return { error: `There is no tool called "${name}".` };
   const prepared = prepareArguments(tool.parameters as any, args);
-  if (!prepared.ok) return { error: prepared.error };
+  if ('error' in prepared) return { error: prepared.error };
   let result: unknown;
   try {
     result = await tool.execute(prepared.params, {
@@ -256,6 +289,7 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
       autonomous: ctx.autonomous,
       trigger: ctx.trigger,
       log: ctx.log ?? (() => {}),
+      useTool: ctx.useTool ?? (async () => ({ error: `${name} isn't available here.` })),
     });
   } catch (err) {
     return { error: `${name} failed: ${(err as Error).message}` };
@@ -289,6 +323,7 @@ export function statusFor(name: string, args: Record<string, unknown>): string {
       return action === 'send' || action === 'reply' ? 'Sending your email…' : 'Checking your inbox…';
     case 'google-calendar': case 'manage-calendar': return action === 'create' ? 'Adding it to your calendar…' : 'Looking at your calendar…';
     case 'web-search': case 'news': return 'Looking that up…';
+    case 'web-read': return 'Reading a page…';
     case 'weather': return 'Checking the weather…';
     case 'time-zone': return 'Checking the time…';
     case 'notify-user': return 'Sending you a message…';

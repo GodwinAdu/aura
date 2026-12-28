@@ -2,25 +2,27 @@
  * Aura's agent loop: think, use tools, look at the results, repeat, then answer, streaming every
  * word as it's written. Chat and autonomous runs (check-ins, briefings, background tasks) share it.
  *
- * Replaces Kernova's chat path for Aura, where history was pasted into the message as text, every
- * request carried the whole 470-line prompt and ~55 tools, the date was the server's, and answers
- * that used tools arrived all at once at the end.
+ * It runs inside Kernova: agents/assistant.agent.ts and agents/autopilot.agent.ts give it their
+ * context, and each step is a Kernova model call. What stays Aura's own is what makes it Aura: a
+ * small set of tools picked for each message, more loaded on request, and who the user is.
  */
 
-import { createSessions, type Effort, type ModelSession, type Turn } from './model';
+import type { ModelMessage, ToolSpec } from '@kernova/framework';
+import type { Engine, Turn } from './model';
 import { AUTONOMOUS_NOTE, LOAD_SKILL, PERSONA, VOICE_NOTE, loadSkill, loadSkillSpec, skillCatalog } from './persona';
 import { getSettings } from '../settings';
 import { buildProfile } from './profile';
 import {
   LOAD_TOOLS, TOOL_GROUPS, loadToolsSpec, runTool, specsFor, statusFor, toolsForAutonomous, toolsForChat,
-  type ToolSpec,
 } from './tools';
-import { auraReasoning } from '../model';
+import { auraReasoning, modelProvider } from '../model';
 
 export interface RunOptions {
   mode: 'chat' | 'autonomous';
   /** The user's message (chat), or what to do (autonomous) */
   input: string;
+  /** Kernova's model and built-in tools (an agent's context) */
+  engine: Engine;
   /** Earlier turns of the conversation, oldest first */
   history?: Turn[];
   /** For autonomous runs: the trigger or task name (permissions and switched-off features use it) */
@@ -47,7 +49,6 @@ export interface RunResult {
   text: string;
   tools: ToolUse[];
   steps: number;
-  provider: string;
 }
 
 /** Longest tool result the model reads (big inbox listings are cut) */
@@ -74,7 +75,11 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   const topic = [options.input, ...history.slice(-2).map(t => t.content.slice(0, 500))].join('\n');
 
   const loaded = new Set<string>();
-  const baseTools = autonomous ? toolsForAutonomous(options.extraTools) : toolsForChat(topic);
+  // Free tiers count tokens per minute, so free models start with fewer tools and load the rest
+  const lean = modelProvider() !== 'openai';
+  const baseTools = autonomous
+    ? toolsForAutonomous(options.extraTools, lean ? { job: options.input } : undefined)
+    : toolsForChat(topic, [], lean);
   let toolNames = baseTools;
 
   const [profile, settings] = await Promise.all([buildProfile(topic, EVERYTHING), getSettings()]);
@@ -89,15 +94,12 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   ].filter(Boolean).join('\n\n');
 
   const reasoning = auraReasoning(autonomous ? 'background' : 'chat');
-  const sessions = createSessions({
-    system,
-    turns: [...history, { role: 'user', content: options.input }],
-    effort: reasoning?.effort as Effort | undefined,
-  });
-  if (sessions.length === 0) throw new Error('No AI model is set up: add OPENAI_API_KEY (or FREELLMAPI_API_KEY) to .env.local');
-
-  let sessionIndex = 0;
-  let session: ModelSession = sessions[0];
+  const messages: ModelMessage[] = [
+    { role: 'system', content: system },
+    ...history,
+    { role: 'user', content: options.input },
+  ];
+  const step = (tools?: ToolSpec[]) => options.engine.model({ messages, tools, ...(reasoning && { reasoning }), onText: emit });
   const maxSteps = options.maxSteps ?? (autonomous ? 15 : 12);
   const used: ToolUse[] = [];
   let text = '';
@@ -120,61 +122,49 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   let steps = 0;
   for (; steps < maxSteps; steps++) {
     const specs: ToolSpec[] = specsFor(toolNames);
-    if (!autonomous && loaded.size < Object.keys(TOOL_GROUPS).length) specs.push(loadToolsSpec(loaded));
+    if ((!autonomous || lean) && loaded.size < Object.keys(TOOL_GROUPS).length) specs.push(loadToolsSpec(loaded));
     specs.push(loadSkillSpec);
 
-    let result;
-    try {
-      result = await session.step(specs, emit, options.signal);
-    } catch (err) {
-      // Nothing said yet: try the next model (OpenAI down or out of quota → free models)
-      if (steps === 0 && !text && sessionIndex + 1 < sessions.length && !options.signal?.aborted) {
-        console.error(`[aura] ${session.provider} failed, trying ${sessions[sessionIndex + 1].provider}:`, (err as Error).message);
-        session = sessions[++sessionIndex];
-        steps--;
-        continue;
-      }
-      throw err;
-    }
-    if (result.calls.length === 0) break;
+    if (options.signal?.aborted) throw new Error('Stopped');
+    const result = await step(specs);
+    const calls = result.toolCalls ?? [];
+    if (calls.length === 0) break;
     if (text) needsBreak = true;
 
-    const outputs: Array<{ call: typeof result.calls[number]; output: string }> = [];
-    for (const call of result.calls) {
+    messages.push({ role: 'assistant', content: result.content, toolCalls: calls, ...(result.providerData && { providerData: result.providerData }) });
+    const answer = (call: (typeof calls)[number], output: string) => messages.push({ role: 'tool', toolCallId: call.id, content: output });
+    for (const call of calls) {
       if (options.signal?.aborted) throw new Error('Stopped');
+      const args = call.arguments ?? {};
       if (call.name === LOAD_TOOLS) {
-        const wanted = (Array.isArray(call.args.groups) ? call.args.groups : [call.args.groups]).map(String).filter(g => TOOL_GROUPS[g]);
+        const wanted = (Array.isArray(args.groups) ? args.groups : [args.groups]).map(String).filter(g => TOOL_GROUPS[g]);
         wanted.forEach(g => loaded.add(g));
-        toolNames = [...new Set([...toolNames, ...(autonomous ? toolsForAutonomous(wanted.flatMap(g => TOOL_GROUPS[g].tools)) : toolsForChat(topic, loaded))])];
-        options.onStatus?.(statusFor(call.name, call.args));
-        outputs.push({ call, output: wanted.length ? `Loaded: ${wanted.join(', ')}. Their tools are available now.` : 'No such group.' });
+        toolNames = [...new Set([...toolNames, ...(autonomous ? toolsForAutonomous(wanted.flatMap(g => TOOL_GROUPS[g].tools), lean ? { job: '' } : undefined) : toolsForChat(topic, loaded, lean))])];
+        options.onStatus?.(statusFor(call.name, args));
+        answer(call, wanted.length ? `Loaded: ${wanted.join(', ')}. Their tools are available now.` : 'No such group.');
         continue;
       }
       if (call.name === LOAD_SKILL) {
-        outputs.push({ call, output: loadSkill(call.args.name) });
-        continue;
-      }
-      if (call.argumentsError) {
-        outputs.push({ call, output: JSON.stringify({ error: call.argumentsError }) });
+        answer(call, loadSkill(args.name));
         continue;
       }
       if (!toolNames.includes(call.name)) {
-        outputs.push({ call, output: JSON.stringify({ error: `${call.name} isn't available in this conversation. Use load-tools if you need it.` }) });
+        answer(call, JSON.stringify({ error: `${call.name} isn't available in this conversation. Use load-tools if you need it.` }));
         continue;
       }
-      options.onStatus?.(statusFor(call.name, call.args));
-      const output = stringify(await runTool(call.name, call.args, { autonomous, trigger: options.trigger }));
-      used.push({ name: call.name, args: call.args, output: output.slice(0, 1500) });
-      outputs.push({ call, output });
+      options.onStatus?.(statusFor(call.name, args));
+      const output = stringify(await runTool(call.name, args, { autonomous, trigger: options.trigger, useTool: options.engine.useTool }));
+      used.push({ name: call.name, args, output: output.slice(0, 1500) });
+      answer(call, output);
     }
-    session.addToolResults(outputs);
   }
 
   // Out of steps while still using tools: ask for an answer with what it has
   if (steps >= maxSteps) {
-    const result = await session.step([], emit, options.signal).catch(() => null);
-    if (!result?.text && !text) emit("I did part of this but ran out of steps. Tell me to keep going and I'll pick up where I left off.");
+    if (text) needsBreak = true;
+    const result = await step().catch(() => null);
+    if (!result?.content && !text) emit("I did part of this but ran out of steps. Tell me to keep going and I'll pick up where I left off.");
   }
 
-  return { text, tools: used, steps, provider: session.provider };
+  return { text, tools: used, steps };
 }

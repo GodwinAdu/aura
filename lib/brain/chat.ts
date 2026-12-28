@@ -1,11 +1,10 @@
 /**
- * One chat turn: load the conversation, run Aura's agent loop on the new message, save both
- * messages (unless Settings → Store conversations is off) with notes of what Aura looked up.
- * Used by the streaming and the plain chat routes.
+ * One chat turn, asked of Aura's Kernova agent (agents/assistant.agent.ts), which loads the
+ * conversation, thinks, and saves both messages (unless Settings → Store conversations is off).
+ * Used by the web and mobile chat routes and by WhatsApp.
  */
 
-import { runAgent, type RunResult } from './loop';
-import { loadHistory, saveMessage, saveToolNotes } from './history';
+import { askAgent } from './client';
 import { getSettings } from '../settings';
 
 export function threadIdFrom(value: unknown): string {
@@ -22,26 +21,16 @@ export async function chatTurn(options: {
   signal?: AbortSignal;
   /** The reply will be heard, not read (hands-free, voice notes) */
   voice?: boolean;
-}): Promise<RunResult & { reply: string }> {
-  const [history, settings] = await Promise.all([loadHistory(options.threadId), getSettings()]);
-  const store = settings.storeConversations !== false;
-  if (store) await saveMessage(options.threadId, 'user', options.input);
-
-  const result = await runAgent({
-    mode: 'chat',
+}): Promise<{ reply: string }> {
+  const settings = await getSettings();
+  const reply = await askAgent('assistant', {
     input: options.input,
-    history,
-    signal: options.signal,
+    threadId: options.threadId,
+    store: settings.storeConversations !== false,
+    context: { voice: options.voice === true },
     onText: options.onText,
     onStatus: options.onStatus,
-    voice: options.voice,
+    signal: options.signal,
   });
-
-  const reply = result.text.trim() || "I'm here. Could you say that another way?";
-  if (!result.text.trim()) options.onText?.(reply);
-  if (store) {
-    const id = await saveMessage(options.threadId, 'assistant', reply);
-    if (id && result.tools.length > 0) await saveToolNotes(options.threadId, id, result.tools).catch(() => {});
-  }
-  return { ...result, reply };
+  return { reply };
 }

@@ -156,7 +156,7 @@ For each email give a one-line summary (at most 20 words) saying what it is and 
  */
 export async function triageEmails(
   emails: InboxEmail[],
-  options: { apiKey?: string; today: string; userName?: string; model?: string },
+  options: { today: string; userName?: string },
 ): Promise<Triage[]> {
   const results: Triage[] = [];
   for (let i = 0; i < emails.length; i += 12) {
@@ -170,7 +170,7 @@ export async function triageEmails(
 
 async function triageBatch(
   batch: InboxEmail[],
-  options: { apiKey?: string; today: string; userName?: string; model?: string },
+  options: { today: string; userName?: string },
 ): Promise<Triage[]> {
   const prompt = [
     `TODAY: ${options.today}`,
@@ -178,12 +178,9 @@ async function triageBatch(
     `There are ${batch.length} emails, numbered 1 to ${batch.length}. Return exactly one result for each number.`,
     ...batch.map((e, n) => `--- EMAIL ${n + 1}\nFrom: ${e.from}\nDate: ${e.date}\nSubject: ${e.subject}\nGmail category: ${e.category}${e.important ? ' (marked important)' : ''}\n\n${(e.text || e.snippet).slice(0, 1200)}`),
   ].filter(Boolean).join('\n\n');
-  // OpenAI first, then FreeLLMAPI (see lib/llm.ts)
   const parsed = await chatJson<{ emails?: Array<Omit<Triage, 'id'> & { n: number }> }>({
     system: TRIAGE_INSTRUCTIONS,
     user: prompt,
-    openaiModel: options.model ?? 'gpt-4o-mini',
-    ...(options.apiKey && { openaiKey: options.apiKey }),
     timeoutMs: 90_000,
     schemaName: 'triage',
     schema: {

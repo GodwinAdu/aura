@@ -57,25 +57,16 @@ describe('Google features', () => {
   });
 });
 
-describe('search and news with only an OpenAI key', () => {
-  const openAi = (text: string) => vi.fn(async (url: string) => {
-    if (!String(url).includes('api.openai.com')) return new Response('unused', { status: 500 });
-    return Response.json({
-      output: [{ type: 'web_search_call' }, { type: 'message', content: [{ type: 'output_text', text, annotations: [{ type: 'url_citation', title: 'Source', url: 'https://example.org/a?utm_source=openai' }] }] }],
-    });
-  });
-
-  it('web-search uses OpenAI when the Tavily key is a placeholder', async () => {
-    vi.stubGlobal('fetch', openAi('The cedi is at 11.66 per dollar.'));
-    const tool = (await import('../agents/tools/web-search')).default as any;
-    const result = await tool.execute({ query: 'cedi rate' }, { env: { TAVILY_API_KEY: 'your-tavily-api-key', OPENAI_API_KEY: 'sk-real-looking-key-123' }, log: () => {} });
-    expect(result).toEqual({ answer: 'The cedi is at 11.66 per dollar.', results: [{ title: 'Source', url: 'https://example.org/a', content: '' }] });
-  });
-
-  it('news uses OpenAI when there is no GNews key', async () => {
-    vi.stubGlobal('fetch', openAi('1. Nov 5: Big story (Source)'));
+describe('news without a news key', () => {
+  it("searches the web with Kernova's own tool", async () => {
     const tool = (await import('../agents/tools/news')).default as any;
-    const result = await tool.execute({ query: 'Ghana' }, { env: { OPENAI_API_KEY: 'sk-real-looking-key-123' }, log: () => {} });
-    expect(result).toMatchObject({ summary: '1. Nov 5: Big story (Source)', articles: [{ title: 'Source', url: 'https://example.org/a' }] });
+    const asked: string[] = [];
+    const useTool = async (name: string, { query }: { query: string }) => {
+      asked.push(`${name}: ${query}`);
+      return { results: [{ title: 'Big story', url: 'https://example.org/a' }] };
+    };
+    const result = await tool.execute({ query: 'Ghana' }, { env: { GNEWS_API_KEY: 'your-gnews-key-here' }, log: () => {}, useTool });
+    expect(asked).toEqual(['web-search: Ghana latest news']);
+    expect(result).toEqual({ topic: 'Ghana', results: [{ title: 'Big story', url: 'https://example.org/a' }] });
   });
 });

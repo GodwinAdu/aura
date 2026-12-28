@@ -36,7 +36,7 @@ AURA_PASSWORD=...            # required: the password you sign in with
                              # a model: an OpenAI key, or any free key (see "Free models" below)
 OPENAI_API_KEY=sk-...        # also gives Aura its natural voice (without it the browser's voice reads replies)
 GROQ_API_KEY=...             # free models: this, GEMINI_API_KEY, OPENROUTER_API_KEY, ... (several work together)
-AURA_MODEL_PROVIDER=free     # optional: only free models, even with an OpenAI key
+AURA_MODEL_PROVIDER=free     # optional: only free models, for the voice too, even with an OpenAI key
 AURA_TTS_MODEL=...           # optional: text-to-speech model (default gpt-4o-mini-tts)
 AURA_TTS_VOICE=...           # optional: its voice (default coral)
 DATABASE_URL=postgresql://... # optional: without it, everything stays in files in kernova-data/
@@ -46,7 +46,7 @@ GOOGLE_REDIRECT_URI=http://localhost:3000/api/auth/google/callback
 WHATSAPP_VERIFY_TOKEN=...    # to receive WhatsApp messages: your webhook verify token
 WHATSAPP_APP_SECRET=...      # and Meta's App secret (App settings → Basic), which signs each message
                              # Talk to Aura on WhatsApp: set your number in Settings → Integrations → WhatsApp;
-                             # your texts and voice notes are answered there (voice notes need OPENAI_API_KEY)
+                             # your texts and voice notes are answered there (hearing voice notes needs GROQ_API_KEY or OPENAI_API_KEY)
 AURA_VAPID_PUBLIC_KEY=...    # optional: Web Push keys (generated and stored on first use otherwise)
 AURA_VAPID_PRIVATE_KEY=...
 ```
@@ -59,6 +59,8 @@ Aura runs on [Kernova's free models](https://docs-app.kernova.site/concepts/free
 
 - **With an OpenAI key**, free models stand in when OpenAI fails or runs out of credit. In production this needs at least one free key.
 - **Without one** (or with `AURA_MODEL_PROVIDER=free`), Aura uses only free models. Kernova picks the best one your free keys allow and moves to the next when one runs out. Add two or three keys: each has its own daily limit.
+- **Voice without OpenAI**: with `GROQ_API_KEY`, Groq's free Whisper turns your speech into text (about 100 recordings a day). Replies are read by a [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) server when `FREELLMAPI_API_KEY` is set and it's running, and by the browser's own voice when not.
+- **Memory without OpenAI** keeps everything already saved. New memories are saved without OpenAI's vectors, and searched by their words. To use no OpenAI at all, leave `OPENAI_API_KEY` out: with a key, memories still get its vectors.
 
 Free tiers count tokens per minute, so on free models Aura starts each request with a handful of tools and loads the others when it needs them.
 

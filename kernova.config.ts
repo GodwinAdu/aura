@@ -1,9 +1,18 @@
 import { defineConfig } from '@kernova/framework/config';
 import { keyedFreeModels } from './lib/free-models';
-import { auraModels } from './lib/model';
+import { auraModels, embeddingProvider } from './lib/model';
 
 // OpenAI when it has a key, with Kernova's free models behind it, or free models only (lib/model.ts)
 const models = auraModels(process.env, keyedFreeModels());
+
+// The memories already saved have OpenAI's vectors, and another model's can't be mixed with them. Without
+// an OpenAI key Kernova would pick Gemini's, which don't even fit the table, so memories get no vectors:
+// Aura reads them all anyway (lib/brain/profile.ts) and searches them by their words
+process.env.KERNOVA_EMBEDDING_PROVIDER ||= embeddingProvider(process.env);
+
+// Aura's tools call Aura's own backend. When another app has port 4555, Kernova moves Aura to the next
+// one; without this the tools would still call 4555, and save your notes in that other app
+if (process.env.KERNOVA_PORT) process.env.KERNOVA_URL ||= `http://127.0.0.1:${process.env.KERNOVA_PORT}`;
 
 export default defineConfig({
   name: 'aura',
@@ -11,33 +20,10 @@ export default defineConfig({
   // The names agents ask for
   models,
   memory: {
-    // Memory System v2 — three-layer architecture with scoring
-    version: 2,
+    // Don't set `version: 2` here: Kernova 2.8.0 then saves memories in one table (kernova_memories) and
+    // searches another (agent_memories), so nothing new is ever found
     // Without a database, everything stays in files in kernova-data/: enough to try Aura
     ...(process.env.DATABASE_URL ? { provider: 'postgres' as const, url: process.env.DATABASE_URL } : { provider: 'sqlite' as const }),
-
-    // Embedding for vector search
-    embedding: {
-      model: 'text-embedding-3-small',
-      dimensions: 1536,
-    },
-    vectorSearch: true,
-
-    // Retrieval scoring weights (tuned for personal AI)
-    scoring: {
-      similarityWeight: 0.45,   // Semantic relevance is most important
-      recencyWeight: 0.25,      // Recent memories get a boost
-      frequencyWeight: 0.15,    // Frequently accessed memories are important
-      relevanceWeight: 0.15,    // Base importance score
-      recencyHalfLife: 336,     // 2 weeks — personal facts stay relevant longer
-    },
-
-    // Auto-compaction for long conversations
-    compaction: {
-      enabled: true,
-      threshold: 50,    // Compact after 50 messages
-      keepRecent: 10,   // Keep last 10 messages intact
-    },
 
     // Aura-specific: enable all memory features (personal AI needs these)
     // Off: Aura puts what it knows about you in front of the model itself (lib/brain/profile.ts)

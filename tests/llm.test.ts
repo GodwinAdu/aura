@@ -102,4 +102,9 @@ describe('voice services', () => {
     setKeys({ OPENAI_API_KEY: OPENAI, FREELLMAPI_API_KEY: 'freellmapi-0123456789abcdef', AURA_MODEL_PROVIDER: 'freellmapi' });
     expect(chatTargets({ openaiModel: 'gpt-4o-mini' }).map(t => t.name)).toEqual(['freellmapi', 'openai']);
   });
+
+  it('leaves OpenAI out when Aura is free only, even with an OpenAI key', () => {
+    setKeys({ OPENAI_API_KEY: OPENAI, FREELLMAPI_API_KEY: 'freellmapi-0123456789abcdef', AURA_MODEL_PROVIDER: 'free' });
+    expect(chatTargets({ openaiModel: 'tts' }).map(t => t.name)).toEqual(['freellmapi']);
+  });
 });

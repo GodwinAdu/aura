@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { canTranscribe, transcribeAudio } from '@/lib/transcribe';
 
 /**
- * POST /api/transcribe - Transcribe audio to text with Whisper: OpenAI's, or FreeLLMAPI's free
- * transcription models when OpenAI isn't set up or fails (same order as lib/llm.ts)
+ * POST /api/transcribe - Transcribe audio to text with Whisper: OpenAI's, Groq's or FreeLLMAPI's
+ * (lib/transcribe.ts)
  *
  * Expects: multipart/form-data with 'audio' file
  * Returns: { text: string }
@@ -11,7 +11,7 @@ import { canTranscribe, transcribeAudio } from '@/lib/transcribe';
 export async function POST(req: NextRequest) {
   if (!canTranscribe()) {
     return NextResponse.json({
-      error: 'Voice transcription not configured. Add OPENAI_API_KEY, or connect FreeLLMAPI (FREELLMAPI_API_KEY).'
+      error: 'Voice transcription not configured. Add GROQ_API_KEY (free) or OPENAI_API_KEY, or connect FreeLLMAPI (FREELLMAPI_API_KEY).'
     }, { status: 503 });
   }
 

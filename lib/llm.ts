@@ -22,7 +22,8 @@ export function chatTargets(options: { openaiModel: string; openaiKey?: string; 
   const env = options.env ?? process.env;
   const targets: ChatTarget[] = [];
   const openaiKey = options.openaiKey ?? env.OPENAI_API_KEY;
-  if (isRealValue(openaiKey)) {
+  // AURA_MODEL_PROVIDER=free means free for the voice too
+  if (isRealValue(openaiKey) && env.AURA_MODEL_PROVIDER?.trim().toLowerCase() !== 'free') {
     targets.push({ name: 'openai', url: 'https://api.openai.com/v1/chat/completions', key: openaiKey!, model: options.openaiModel });
   }
   if (isRealValue(env.FREELLMAPI_API_KEY)) {

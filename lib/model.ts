@@ -66,6 +66,11 @@ export function auraModels(env: Env = process.env, keyed: ModelChoice[] = []) {
   return { aura: { provider: 'free', model: 'smart' }, 'aura-background': background, 'aura-small': background };
 }
 
+/** What makes the vectors of saved memories: OpenAI, or nothing ('none' isn't a provider, so Kernova makes none) */
+export function embeddingProvider(env: Env = process.env): 'openai' | 'none' {
+  return isRealValue(env.OPENAI_API_KEY) ? 'openai' : 'none';
+}
+
 /** Keys of the free providers Aura uses */
 export const FREE_KEYS = [
   'GROQ_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'CEREBRAS_API_KEY', 'CLOUDFLARE_AI_API_TOKEN', 'COHERE_API_KEY', 'ZAI_API_KEY',

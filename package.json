@@ -12,9 +12,9 @@
     "skills": "node scripts/build-skills.mjs"
   },
   "dependencies": {
-    "@kernova/cli": "^1.5.0",
-    "@kernova/core": "^2.2.0",
-    "@kernova/framework": "^2.2.0",
+    "@kernova/cli": "^1.11.0",
+    "@kernova/core": "^2.8.0",
+    "@kernova/framework": "^2.8.0",
     "@tailwindcss/postcss": "^4",
     "@tanstack/react-query": "^5.101.2",
     "@types/node": "^22.0.0",

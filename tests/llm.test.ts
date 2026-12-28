@@ -17,7 +17,7 @@ afterEach(() => {
 const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
 const question = { system: 'Check.', user: 'Is it fine?', schemaName: 'check', schema };
 const OPENAI = 'sk-real-openai-key-123';
-const GROQ = 'gsk_0123456789abcdef0123';
+const GROQ = 'test-groq-key-0123456789';
 
 function setKeys(keys: Record<string, string | undefined>) {
   for (const name of ['OPENAI_API_KEY', 'FREELLMAPI_API_KEY', 'FREELLMAPI_BASE_URL', 'FREELLMAPI_MODEL', 'AURA_MODEL_PROVIDER', 'AURA_REASONING_EFFORT']) delete process.env[name];

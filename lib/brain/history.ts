@@ -21,7 +21,7 @@ interface StoredMessage {
 }
 
 interface ToolNotes {
-  /** The reply the notes belong to (a hash of its text) */
+  /** The turn the notes belong to (a hash of the message and its reply: "Done." may answer many) */
   reply: string;
   notes: string;
 }
@@ -30,7 +30,7 @@ const notesKey = (threadId: string) => `brain_notes:${threadId}`;
 /** Only the last few replies keep notes: older lookups are stale anyway */
 const KEEP_NOTES = 4;
 const MAX_HISTORY_MESSAGES = 30;
-const replyKey = (text: string) => createHash('sha256').update(text.trim()).digest('hex').slice(0, 24);
+const turnKey = (message: string, reply: string) => createHash('sha256').update(`${message.trim()}\0${reply.trim()}`).digest('hex').slice(0, 24);
 const MAX_HISTORY_CHARS = 30_000;
 
 export async function loadMessages(threadId: string, limit = MAX_HISTORY_MESSAGES): Promise<StoredMessage[]> {
@@ -58,7 +58,8 @@ export async function withNotes(threadId: string, messages: Array<{ role: string
   let total = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    const note = m.role === 'assistant' ? byReply.get(replyKey(m.content)) : undefined;
+    const asked = messages[i - 1];
+    const note = m.role === 'assistant' && asked?.role === 'user' ? byReply.get(turnKey(asked.content, m.content)) : undefined;
     const content = note ? `${m.content}\n\n(Private notes, not shown to the user: ${note})` : m.content;
     total += content.length;
     if (total > MAX_HISTORY_CHARS && turns.length > 0) break;
@@ -78,9 +79,9 @@ export function summarizeTools(tools: ToolUse[]): string {
     .slice(0, 2_500);
 }
 
-export async function saveToolNotes(threadId: string, reply: string, tools: ToolUse[]): Promise<void> {
+export async function saveToolNotes(threadId: string, message: string, reply: string, tools: ToolUse[]): Promise<void> {
   const notes = summarizeTools(tools);
   if (!notes) return;
   const current = await storageGet<ToolNotes[]>(notesKey(threadId)) ?? [];
-  await storageSet(notesKey(threadId), [...current, { reply: replyKey(reply), notes }].slice(-KEEP_NOTES));
+  await storageSet(notesKey(threadId), [...current, { reply: turnKey(message, reply), notes }].slice(-KEEP_NOTES));
 }

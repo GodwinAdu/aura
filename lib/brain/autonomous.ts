@@ -9,7 +9,7 @@
 import { askAgent } from './client';
 import { unannouncedApprovals } from '../approvals';
 import { messageUser } from '../chat-post';
-import { hasModelKey } from '../model';
+import { NO_MODEL_KEY, hasModelKey } from '../model';
 
 const running = new Set<string>();
 
@@ -20,7 +20,7 @@ export function isRunning(name: string): boolean {
 export async function runAutonomous(options: { name: string; goal: string; extraTools?: string[] }): Promise<{ text: string } | null> {
   if (running.has(options.name)) return null;
   // These runs read email and chats: never on the public keyless models
-  if (!hasModelKey()) throw new Error('Working in the background needs a model key (OPENAI_API_KEY, or a free one such as GROQ_API_KEY)');
+  if (!hasModelKey()) throw new Error(NO_MODEL_KEY);
   running.add(options.name);
   const started = Date.now();
   try {

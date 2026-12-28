@@ -23,11 +23,12 @@ export async function chatTurn(options: {
   voice?: boolean;
 }): Promise<{ reply: string }> {
   const settings = await getSettings();
+  const keep = settings.storeConversations !== false;
   const reply = await askAgent('assistant', {
     input: options.input,
     threadId: options.threadId,
-    store: settings.storeConversations !== false,
-    context: { voice: options.voice === true },
+    store: keep,
+    context: { voice: options.voice === true, keep },
     onText: options.onText,
     onStatus: options.onStatus,
     signal: options.signal,

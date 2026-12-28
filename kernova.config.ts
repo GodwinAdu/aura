@@ -1,8 +1,9 @@
 import { defineConfig } from '@kernova/framework/config';
+import { keyedFreeModels } from './lib/free-models';
 import { auraModels } from './lib/model';
 
 // OpenAI when it has a key, with Kernova's free models behind it, or free models only (lib/model.ts)
-const models = auraModels();
+const models = auraModels(process.env, keyedFreeModels());
 
 export default defineConfig({
   name: 'aura',

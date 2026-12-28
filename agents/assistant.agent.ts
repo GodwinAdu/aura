@@ -28,7 +28,8 @@ export default defineAgent({
       signal: ctx.signal,
     });
     const reply = result.text.trim() || "I'm here. Could you say that another way?";
-    if (result.tools.length > 0) await saveToolNotes(ctx.threadId, reply, result.tools).catch(() => {});
+    // Settings → Store conversations off: nothing of the conversation is kept, lookups included
+    if (ctx.data.keep !== false && result.tools.length > 0) await saveToolNotes(ctx.threadId, ctx.input, reply, result.tools).catch(() => {});
     return reply;
   },
 });

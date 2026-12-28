@@ -13,15 +13,16 @@
 
 import { isRealValue } from './integrations';
 
-/** The name agents ask for; kernova.config.ts maps it to a real model */
+/** The names agents ask for; kernova.config.ts maps them to real models */
 export const AURA_MODEL = 'aura';
+export const BACKGROUND_MODEL = 'aura-background';
 
 export const DEFAULT_OPENAI_MODEL = 'gpt-5.5';
 
 const EFFORTS = ['none', 'low', 'medium', 'high'] as const;
 type Effort = (typeof EFFORTS)[number];
 
-type Env = Record<string, string | undefined>;
+export type Env = Record<string, string | undefined>;
 
 export function modelProvider(env: Env = process.env): 'openai' | 'freellmapi' | 'free' {
   const wanted = env.AURA_MODEL_PROVIDER?.trim().toLowerCase();
@@ -30,13 +31,24 @@ export function modelProvider(env: Env = process.env): 'openai' | 'freellmapi' |
   return isRealValue(env.OPENAI_API_KEY) ? 'openai' : 'free';
 }
 
-/** Kernova's model settings: `aura` for thinking, `aura-small` for quick background jobs */
-export function auraModels(env: Env = process.env) {
+export interface ModelChoice {
+  provider: string;
+  model: string;
+}
+
+/**
+ * Kernova's model settings: `aura` for chat, `aura-background` for work Aura does on its own, and
+ * `aura-small` for quick background jobs. The background ones read email and chats, so behind them
+ * are only `keyed` free models (lib/free-models.ts), never the public keyless ones.
+ */
+export function auraModels(env: Env = process.env, keyed: ModelChoice[] = []) {
   const provider = modelProvider(env);
   if (provider === 'openai') {
+    const aura = { provider: 'openai', model: env.AURA_OPENAI_MODEL || DEFAULT_OPENAI_MODEL };
     return {
-      aura: { provider: 'openai', model: env.AURA_OPENAI_MODEL || DEFAULT_OPENAI_MODEL, fallbacks: ['free'] },
-      'aura-small': { provider: 'openai', model: 'gpt-4o-mini', fallbacks: ['free:fast'] },
+      aura: { ...aura, fallbacks: ['free'] },
+      'aura-background': { ...aura, fallbacks: keyed },
+      'aura-small': { provider: 'openai', model: 'gpt-4o-mini', fallbacks: keyed },
     };
   }
   if (provider === 'freellmapi') {
@@ -45,23 +57,31 @@ export function auraModels(env: Env = process.env) {
       model: env.FREELLMAPI_MODEL || 'auto',
       baseUrl: env.FREELLMAPI_BASE_URL || 'http://localhost:31415/v1',
       apiKeyEnv: 'FREELLMAPI_API_KEY',
-      fallbacks: ['free'],
     };
-    return { aura: server, 'aura-small': server };
+    return { aura: { ...server, fallbacks: ['free'] }, 'aura-background': { ...server, fallbacks: keyed }, 'aura-small': { ...server, fallbacks: keyed } };
   }
-  return { aura: { provider: 'free', model: 'smart' }, 'aura-small': { provider: 'free', model: 'fast' } };
+  const [first, ...rest] = keyed;
+  // With no key there is no background work at all (hasModelKey), so this model is never asked
+  const background = first ? { ...first, fallbacks: rest } : { provider: 'free', model: 'smart' };
+  return { aura: { provider: 'free', model: 'smart' }, 'aura-background': background, 'aura-small': background };
 }
 
-/** Keys that give a model for background work. Without one Aura doesn't read your chats or inbox in the background */
-const MODEL_KEYS = [
-  'OPENAI_API_KEY', 'FREELLMAPI_API_KEY', 'GROQ_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'CEREBRAS_API_KEY',
-  'CLOUDFLARE_AI_API_TOKEN', 'COHERE_API_KEY', 'ZAI_API_KEY', 'SAMBANOVA_API_KEY',
+/** Keys of the free providers Aura uses */
+export const FREE_KEYS = [
+  'GROQ_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'CEREBRAS_API_KEY', 'CLOUDFLARE_AI_API_TOKEN', 'COHERE_API_KEY', 'ZAI_API_KEY',
 ];
 
-/** Kernova also takes several keys of one provider: GROQ_API_KEYS=key1,key2 */
-export function hasModelKey(env: Env = process.env): boolean {
-  return MODEL_KEYS.some(name => isRealValue(env[name]) || isRealValue(env[`${name}S`]));
+/** Kernova also takes several keys of one free provider: GROQ_API_KEYS=key1,key2 */
+export function hasKey(env: Env, name: string): boolean {
+  return isRealValue(env[name]) || isRealValue(env[`${name}S`]);
 }
+
+/** Whether Aura has a model of its own for background work. Without one it doesn't read your chats or inbox in the background */
+export function hasModelKey(env: Env = process.env): boolean {
+  return modelProvider(env) !== 'free' || FREE_KEYS.some(name => hasKey(env, name));
+}
+
+export const NO_MODEL_KEY = 'Working in the background needs a model key (OPENAI_API_KEY, or a free one such as GROQ_API_KEY)';
 
 function chatEffort(): Effort {
   const wanted = process.env.AURA_REASONING_EFFORT?.trim().toLowerCase();

@@ -28,14 +28,13 @@ describe('which models Aura uses', () => {
   it('is OpenAI with the free models behind it, when there is an OpenAI key', () => {
     const models = auraModels({ OPENAI_API_KEY: OPENAI });
     expect(models.aura).toMatchObject({ provider: 'openai', model: 'gpt-5.5', fallbacks: ['free'] });
-    expect(models['aura-small']).toMatchObject({ provider: 'openai', fallbacks: ['free:fast'] });
   });
 
   it('is only free models without one, or when asked for', () => {
-    const free = { aura: { provider: 'free', model: 'smart' }, 'aura-small': { provider: 'free', model: 'fast' } };
-    expect(auraModels({ GROQ_API_KEY: GROQ })).toEqual(free);
-    expect(auraModels({ OPENAI_API_KEY: 'your-openai-api-key' })).toEqual(free);
-    expect(auraModels({ OPENAI_API_KEY: OPENAI, AURA_MODEL_PROVIDER: 'free' })).toEqual(free);
+    const free = { provider: 'free', model: 'smart' };
+    expect(auraModels({ GROQ_API_KEY: GROQ }).aura).toEqual(free);
+    expect(auraModels({ OPENAI_API_KEY: 'your-openai-api-key' }).aura).toEqual(free);
+    expect(auraModels({ OPENAI_API_KEY: OPENAI, AURA_MODEL_PROVIDER: 'free' }).aura).toEqual(free);
     expect(modelProvider({ OPENAI_API_KEY: OPENAI, AURA_MODEL_PROVIDER: 'freellmapi' })).toBe('free');
   });
 

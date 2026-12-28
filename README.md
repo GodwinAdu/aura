@@ -57,12 +57,12 @@ Aura searches and reads the web with Kernova's built-in tools, no key needed. Wi
 
 Aura runs on [Kernova's free models](https://docs-app.kernova.site/concepts/free-models/):
 
-- **With an OpenAI key**, free models stand in when OpenAI fails or runs out of credit.
+- **With an OpenAI key**, free models stand in when OpenAI fails or runs out of credit. In production this needs at least one free key.
 - **Without one** (or with `AURA_MODEL_PROVIDER=free`), Aura uses only free models. Kernova picks the best one your free keys allow and moves to the next when one runs out. Add two or three keys: each has its own daily limit.
 
 Free tiers count tokens per minute, so on free models Aura starts each request with a handful of tools and loads the others when it needs them.
 
-**Privacy:** your messages, and the emails and notes Aura reads for you, go to whichever provider answers. Some free tiers may use what they receive to improve their models: check each provider's terms before connecting your email. With no key at all, Aura answers with public keyless models while you develop, and never reads your chats or inbox in the background.
+**Privacy:** your messages, and the emails and notes Aura reads for you, go to whichever provider answers. Some free tiers may use what they receive to improve their models: check each provider's terms before connecting your email. While you develop, chat can also fall back to public keyless models, where strangers may read what's sent; production never uses them. Work Aura does in the background (reading your inbox, learning from your chats) only ever uses models you have a key for, and doesn't run without one.
 
 ## How Aura thinks
 

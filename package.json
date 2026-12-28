@@ -8,7 +8,8 @@
     "build": "kernova build",
     "start": "kernova start",
     "deploy": "kernova deploy",
-    "test": "vitest run"
+    "test": "vitest run",
+    "skills": "node scripts/build-skills.mjs"
   },
   "dependencies": {
     "@kernova/cli": "^1.5.0",

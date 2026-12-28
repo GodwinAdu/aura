@@ -8,6 +8,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { agentReply, isHelper } from './fake-kernova';
 
 let dir: string;
 let cwd: string;
@@ -70,10 +71,9 @@ beforeEach(() => {
   globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const u = new URL(String(url));
     const method = init?.method ?? 'GET';
-    if (u.hostname === 'api.openai.com') {
-      const body = JSON.parse(String(init?.body));
-      modelPrompts.push(body.messages[1].content);
-      return Response.json({ choices: [{ message: { content: JSON.stringify({ facts: modelFacts }) } }] });
+    if (isHelper(u)) {
+      modelPrompts.push(JSON.parse(String(init?.body)).input);
+      return agentReply(JSON.stringify({ facts: modelFacts }));
     }
     if (u.pathname === '/threads') return Response.json({ threads: threads.map(({ id, updatedAt }) => ({ id, updatedAt })) });
     const msgs = /^\/threads\/([^/]+)\/messages$/.exec(u.pathname);
@@ -153,19 +153,19 @@ describe('learnFromConversations', () => {
 
   it('tries the same messages again when the model call fails', async () => {
     const fake = globalThis.fetch;
-    let openAiDown = true;
+    let modelDown = true;
     globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) =>
-      openAiDown && new URL(String(url)).hostname === 'api.openai.com' ? new Response('busy', { status: 503 }) : fake(url, init)) as typeof fetch;
+      modelDown && isHelper(url) ? agentReply({ error: 'every model is busy' }) : fake(url, init)) as typeof fetch;
 
-    await expect(keeper.learnFromConversations()).rejects.toThrow('503');
+    await expect(keeper.learnFromConversations()).rejects.toThrow('every model is busy');
     expect(await storage.storageGet('memory_keeper_state')).toBeNull(); // not marked as read
 
-    openAiDown = false;
+    modelDown = false;
     expect(await keeper.learnFromConversations()).toBe(1);
     expect(modelPrompts[0]).toContain('My sister Akosua');
   });
 
-  it("does nothing without a real OpenAI key", async () => {
+  it("does nothing without a real model key", async () => {
     process.env.OPENAI_API_KEY = 'your-openai-api-key';
     expect(await keeper.learnFromConversations()).toBe(0);
     expect(modelPrompts).toHaveLength(0);

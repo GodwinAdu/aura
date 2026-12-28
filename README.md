@@ -2,7 +2,7 @@
 
 Your autonomous personal AI. Remembers everything, manages your email, tracks your goals, and acts on your behalf.
 
-Built with [@kernova/framework](https://github.com/GodwinAdu/kernova).
+Built with [Kernova](https://github.com/GodwinAdu/kernova): the agents, model calls, streaming, memory, schedules and Studio are Kernova's; what makes Aura Aura is in `lib/brain`. It runs on OpenAI, or on free models only.
 
 ## Features
 
@@ -33,10 +33,13 @@ kernova dev
 
 ```
 AURA_PASSWORD=...            # required: the password you sign in with
+                             # a model: an OpenAI key, or any free key (see "Free models" below)
 OPENAI_API_KEY=sk-...        # also gives Aura its natural voice (without it the browser's voice reads replies)
+GROQ_API_KEY=...             # free models: this, GEMINI_API_KEY, OPENROUTER_API_KEY, ... (several work together)
+AURA_MODEL_PROVIDER=free     # optional: only free models, even with an OpenAI key
 AURA_TTS_MODEL=...           # optional: text-to-speech model (default gpt-4o-mini-tts)
 AURA_TTS_VOICE=...           # optional: its voice (default coral)
-DATABASE_URL=postgresql://...
+DATABASE_URL=postgresql://... # optional: without it, everything stays in files in kernova-data/
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
 GOOGLE_REDIRECT_URI=http://localhost:3000/api/auth/google/callback
@@ -48,19 +51,38 @@ AURA_VAPID_PUBLIC_KEY=...    # optional: Web Push keys (generated and stored on 
 AURA_VAPID_PRIVATE_KEY=...
 ```
 
-With just OpenAI and Google connected, Aura can search the web (OpenAI's web search when there's no `TAVILY_API_KEY`) and send email (from your Gmail when `SMTP_USER` / `SMTP_PASS` aren't set). Other integrations (GitHub, Notion, Slack, WhatsApp, Spotify, Linear, Home Assistant, Twilio, Todoist, Plaid, News) need their keys in `.env.local`. Until they're set to real values (not the `your-…` placeholders from `.env.example`), their tools are left out and Aura says they aren't connected instead of trying them. See `lib/integrations.ts`.
+Aura searches and reads the web with Kernova's built-in tools, no key needed. With Google connected it can send email (from your Gmail when `SMTP_USER` / `SMTP_PASS` aren't set). Other integrations (GitHub, Notion, Slack, WhatsApp, Spotify, Linear, Home Assistant, Twilio, Todoist, Plaid, News) need their keys in `.env.local`. Until they're set to real values (not the `your-…` placeholders from `.env.example`), their tools are left out and Aura says they aren't connected instead of trying them. See `lib/integrations.ts`.
+
+## Free models
+
+Aura runs on [Kernova's free models](https://docs-app.kernova.site/concepts/free-models/):
+
+- **With an OpenAI key**, free models stand in when OpenAI fails or runs out of credit. In production this needs at least one free key.
+- **Without one** (or with `AURA_MODEL_PROVIDER=free`), Aura uses only free models. Kernova picks the best one your free keys allow and moves to the next when one runs out. Add two or three keys: each has its own daily limit.
+
+Free tiers count tokens per minute, so on free models Aura starts each request with a handful of tools and loads the others when it needs them.
+
+**Privacy:** your messages, and the emails and notes Aura reads for you, go to whichever provider answers. Some free tiers may use what they receive to improve their models: check each provider's terms before connecting your email. While you develop, chat can also fall back to public keyless models, where strangers may read what's sent; production never uses them. Work Aura does in the background (reading your inbox, learning from your chats) only ever uses models you have a key for, and doesn't run without one.
 
 ## How Aura thinks
 
-Chat and everything Aura does on its own run on one agent loop in `lib/brain` (not Kernova's agent runtime):
+Three Kernova agents share the work, and every run of each shows in Kernova Studio (press `s` in `kernova dev`):
+
+| Agent | What it does |
+|-------|--------------|
+| `agents/assistant.agent.ts` | The one you talk to: web, mobile and WhatsApp |
+| `agents/autopilot.agent.ts` | Everything Aura does on its own: briefings, email, check-ins, your background tasks |
+| `agents/helper.agent.ts` | Quick JSON answers for background jobs: learning facts, sorting the inbox |
+
+Each is a `defineAgent` with its own `handler`: Kernova gives it the conversation, the model with its fallbacks, live streaming, timeouts and budgets, and the loop in `lib/brain/loop.ts` decides what each message needs:
 
 - **Who it is**: one warm, short personality (`lib/brain/persona.ts`): it treats you with care and respect, remembers the small things, notices how you are, and is honest. Know-how for budgets, workouts, faith, code, writing, careers and trips comes in as *skills*, only when the conversation is about them.
 - **What it knows about you**: every run gets your local time, a profile of lasting facts (a few of each kind), the memories most related to the message, all your rules, and what you've shared today (`lib/brain/profile.ts`).
 - **The conversation**: earlier messages are real turns, with short notes of what Aura looked up for its recent replies, so "reply to the second one" still works.
 - **Tools**: about a dozen core tools on every request, plus the groups your words call for (email, calendar, money…); Aura can load any other group itself. Each tool still checks its permission switch.
-- **Models**: OpenAI's Responses API (reasoning carries across tool calls), falling back to FreeLLMAPI when OpenAI fails; `AURA_MODEL_PROVIDER=freellmapi` reverses the order.
+- **Models**: chosen in one place, `lib/model.ts`. `AURA_MODEL_PROVIDER=freellmapi` uses a FreeLLMAPI server of your own first.
 
-The chat routes (`/api/agents/assistant` and `/api/agents/assistant/stream`) are served by the Next app; the mobile app uses the same addresses.
+The chat routes (`/api/agents/assistant` and `/api/agents/assistant/stream`) check your sign-in in the Next app and pass the message to the agent; the mobile app uses the same addresses.
 
 ## How Aura learns about you
 
@@ -110,8 +132,8 @@ npm test
 
 - **Runtime:** @kernova/framework 2 + @kernova/core 2
 - **Frontend:** Next.js 16 + Tailwind 4
-- **Database:** PostgreSQL (Neon) for memory + conversations
-- **AI:** OpenAI (`AURA_OPENAI_MODEL`, default gpt-5.5) on the Responses API, FreeLLMAPI as backup
+- **Database:** PostgreSQL (Neon) for memory + conversations, or local files without one
+- **AI:** OpenAI (`AURA_OPENAI_MODEL`, default gpt-5.5) with Kernova's free models behind it, or free models only
 - **Integrations:** Gmail API, Google Calendar API
 - **Email:** Nodemailer (SMTP)
 
@@ -121,4 +143,4 @@ npm test
 kernova deploy
 ```
 
-Or deploy manually to any Node.js host with `DATABASE_URL` set.
+Or deploy manually to any Node.js host with `DATABASE_URL` set. In production Kernova's keyless models are off, so set at least one model key.

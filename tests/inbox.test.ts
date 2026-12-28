@@ -8,6 +8,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { agentReply, isHelper } from './fake-kernova';
 
 let dir: string;
 let cwd: string;
@@ -63,27 +64,26 @@ describe('reading an email', () => {
   });
 });
 
-// ── A fake Gmail with a backlog, a fake OpenAI, and a fake agent server ──
+// ── A fake Gmail with a backlog, and a fake agent server ──
 interface FakeEmail { id: string; from: string; subject: string; body: string; labels?: string[] }
 let mailbox: FakeEmail[];
-let calls: { openai: number; modified: string[][]; chat: string[]; openaiEmails: number[] };
+let calls: { modified: string[][]; chat: string[]; triaged: number[] };
 const originalFetch = globalThis.fetch;
 
 function fakeFetch() {
   return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
-    if (url.hostname === 'api.openai.com') {
-      calls.openai++;
-      const prompt: string = JSON.parse(String(init?.body)).messages[1].content;
+    if (isHelper(url)) {
+      const prompt: string = JSON.parse(String(init?.body)).input;
       const blocks = [...prompt.matchAll(/--- EMAIL (\d+)\nFrom: .*\nDate: .*\nSubject: (.*)/g)];
-      calls.openaiEmails.push(blocks.length);
+      calls.triaged.push(blocks.length);
       const emails = blocks.map(([, n, subject]) => ({
         n: Number(n),
         verdict: /invoice|pay/i.test(subject) ? 'action' : /question|lunch/i.test(subject) ? 'reply' : /result/i.test(subject) ? 'fyi' : 'ignore',
         summary: `About: ${subject}`,
         deadline: /invoice/i.test(subject) ? '2026-11-10' : null,
       }));
-      return Response.json({ choices: [{ message: { content: JSON.stringify({ emails }) } }] });
+      return agentReply(JSON.stringify({ emails }));
     }
     if (url.hostname === 'gmail.googleapis.com') {
       const path = url.pathname.replace('/gmail/v1/users/me', '');
@@ -124,7 +124,7 @@ beforeEach(() => {
   write('settings', { timezone: 'Africa/Accra', userName: 'Godwin' });
   write('google-tokens', { access_token: 'tok', expiry_date: Date.now() + 3_600_000 });
   process.env.OPENAI_API_KEY = 'sk-test-key-for-the-fake';
-  calls = { openai: 0, modified: [], chat: [], openaiEmails: [] };
+  calls = { modified: [], chat: [], triaged: [] };
   mailbox = [
     { id: 'p1', from: 'Ama <ama@gmail.com>', subject: 'Quick question about Saturday', body: 'Are we still on for Saturday?' },
     { id: 'p2', from: 'ECG <billing@ecg.com.gh>', subject: 'Your invoice', body: 'Please pay GHS 300 by 10 November.' },
@@ -147,13 +147,13 @@ describe('triage', () => {
     let first = true;
     const fake = globalThis.fetch;
     globalThis.fetch = vi.fn(async (input: any, init?: RequestInit) => {
-      if (String(input).includes('api.openai.com') && first) {
+      if (isHelper(input) && first) {
         first = false; // the model leaves one out the first time
-        return Response.json({ choices: [{ message: { content: JSON.stringify({ emails: [{ n: 1, verdict: 'reply', summary: 'Ama asks about Saturday', deadline: null }, { n: 2, verdict: 'action', summary: 'Pay ECG', deadline: '2026-11-10' }] }) } }] });
+        return agentReply(JSON.stringify({ emails: [{ n: 1, verdict: 'reply', summary: 'Ama asks about Saturday', deadline: null }, { n: 2, verdict: 'action', summary: 'Pay ECG', deadline: '2026-11-10' }] }));
       }
       return fake(input, init);
     }) as typeof fetch;
-    const result = await inbox.triageEmails(emails, { apiKey: 'sk-x', today: 'Thursday, 2026-11-05' });
+    const result = await inbox.triageEmails(emails, { today: 'Thursday, 2026-11-05' });
     expect(result.map(t => [t.id, t.verdict])).toEqual([['p1', 'reply'], ['p2', 'action'], ['p3', 'fyi']]);
   });
 });
@@ -171,7 +171,7 @@ describe('inbox catch-up', () => {
     const state = (await catchUp.getCatchUp())!;
     expect(state).toMatchObject({ status: 'done', processed: 48, counts: { reply: 1, action: 1, fyi: 1, ignore: 45 } });
     // 45 copies of one notification were read once, and not again in the second batch
-    expect(calls.openaiEmails.reduce((a, b) => a + b, 0)).toBe(4);
+    expect(calls.triaged.reduce((a, b) => a + b, 0)).toBe(4);
     expect(calls.modified).toEqual([]); // nothing marked read
 
     expect(calls.chat).toHaveLength(1);

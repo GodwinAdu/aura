@@ -8,7 +8,7 @@ import { storageGet, storageSet } from './storage';
 import { getSettings, localParts } from './settings';
 import { getValidGoogleToken, loadGoogleTokens } from './google';
 import { nameOf } from './gmail';
-import { hasChatModel } from './llm';
+import { hasModelKey } from './model';
 import { fetchEmail, listMessageIds, mapLimit, sameEmailKey, triageEmails, type InboxEmail, type Verdict } from './inbox';
 import { messageUser } from './chat-post';
 
@@ -160,9 +160,9 @@ export async function catchUpStep(now = new Date()): Promise<number> {
   try {
     const tokens = await loadGoogleTokens();
     const accessToken = tokens ? await getValidGoogleToken(tokens) : null;
-    // Any model will do: OpenAI, or free models through FreeLLMAPI
-    if (!accessToken || !hasChatModel()) {
-      await storageSet(KEY, { ...state, lastError: accessToken ? 'No AI model is set up (OpenAI or FreeLLMAPI)' : 'Google is not connected', updatedAt: now.toISOString() });
+    // Any model will do: OpenAI, or Kernova's free models
+    if (!accessToken || !hasModelKey()) {
+      await storageSet(KEY, { ...state, lastError: accessToken ? 'No AI model is set up (add OPENAI_API_KEY, or a free key such as GROQ_API_KEY)' : 'Google is not connected', updatedAt: now.toISOString() });
       return 0;
     }
 

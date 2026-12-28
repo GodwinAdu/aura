@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     return Response.json({
       content: result.reply,
       threadId,
-      metadata: { durationMs: Date.now() - started, tools: result.tools.map(t => t.name), provider: result.provider },
+      metadata: { durationMs: Date.now() - started },
     });
   } catch (err) {
     console.error('[aura chat]', (err as Error).message);

@@ -1,6 +1,6 @@
 /**
  * Aura's agent loop (lib/brain): which tools a request gets, the check-in time slots, the day
- * journal, background tasks, and a full loop run against a fake OpenAI (tool call, then streamed
+ * journal, background tasks, and full loop runs on a fake Kernova engine (tool call, then streamed
  * answer). Storage is local files in a temp folder.
  */
 
@@ -8,6 +8,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fakeEngine } from './fake-kernova';
 
 let dir: string;
 let cwd: string;
@@ -70,6 +71,22 @@ describe('tools for a request', () => {
     expect(tools.toolsForChat('reply to the email from Ama')).toContain('draft-reply');
     expect(tools.toolsForChat('I spent 50 cedis on lunch')).toContain('log-expense');
     expect(tools.toolsForChat('hello', ['life'])).toContain('track-habit');
+  });
+
+  it('starts free models with fewer tools, and adds what the words call for', () => {
+    const lean = (text: string) => tools.toolsForChat(text, [], true);
+    expect(lean('thanks!')).toEqual(tools.LEAN_TOOLS);
+    expect(lean('What is 17 times 23?')).toContain('calculate');
+    expect(lean('Every Friday, sum up my week')).toContain('background-task');
+    expect(lean('reply to the email from Ama')).toContain('gmail');
+    // Nothing is out of reach: every tool left out is in a group the model can load
+    const loadable = new Set(Object.values(tools.TOOL_GROUPS).flatMap(g => g.tools));
+    expect(tools.CORE_TOOLS.filter(t => !tools.LEAN_TOOLS.includes(t) && !loadable.has(t))).toEqual([]);
+
+    const job = tools.toolsForAutonomous(['todoist'], { job: 'New email arrived: suggest a reply' });
+    expect(job).toContain('notify-user');
+    expect(job).toContain('draft-reply');
+    expect(job.length).toBeLessThan(tools.toolsForAutonomous().length);
   });
 
   it('has every tool it names', () => {
@@ -166,49 +183,25 @@ describe('background tasks', () => {
   });
 });
 
-/** A Server-Sent Events response from a list of events */
-function sse(events: unknown[]): Response {
-  const body = events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n';
-  return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
-}
+/** Memories on Kernova; everything else isn't there */
+const memories = (...entries: Array<{ content: string; tags: string[] }>) => vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+  (url.includes('/memory/search') ? Response.json({ entries }) : new Response('not found', { status: 404 }))));
 
 describe('the agent loop', () => {
   it('uses a tool, feeds back the result, and streams the answer', async () => {
     profile.clearProfileCache();
-    const openaiBodies: any[] = [];
-    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.includes('/memory/search')) {
-        return Response.json({ entries: [
-          { content: 'Godwin lives in Kumasi', tags: ['personal'] },
-          { content: '[RULE] Never use the word "delve"', tags: ['rule'] },
-        ] });
-      }
-      if (url.startsWith('https://api.openai.com/v1/responses')) {
-        const body = JSON.parse(String(init?.body));
-        openaiBodies.push(body);
-        if (openaiBodies.length === 1) {
-          return sse([
-            { type: 'response.output_text.delta', delta: 'Noted. ' },
-            { type: 'response.output_item.done', item: { type: 'reasoning', id: 'rs_1', encrypted_content: 'xyz', summary: [] } },
-            { type: 'response.output_item.done', item: { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'day-log', arguments: '{"action":"add","text":"Lunch with Kofi","kind":"people"}' } },
-            { type: 'response.completed', response: { usage: { input_tokens: 10, output_tokens: 5 } } },
-          ]);
-        }
-        return sse([
-          { type: 'response.output_text.delta', delta: 'Enjoy ' },
-          { type: 'response.output_text.delta', delta: 'your afternoon, Godwin!' },
-          { type: 'response.completed', response: {} },
-        ]);
-      }
-      return new Response('not found', { status: 404 });
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    memories({ content: 'Godwin lives in Kumasi', tags: ['personal'] }, { content: '[RULE] Never use the word "delve"', tags: ['rule'] });
+    const { engine, requests } = fakeEngine(
+      { content: 'Noted. ', toolCalls: [{ id: 'call_1', name: 'day-log', arguments: { action: 'add', text: 'Lunch with Kofi', kind: 'people' } }], providerData: { reasoning: 'xyz' } },
+      { content: 'Enjoy your afternoon, Godwin!' },
+    );
 
     const pieces: string[] = [];
     const statuses: string[] = [];
     const result = await loop.runAgent({
       mode: 'chat',
       input: 'Just had lunch with Kofi',
+      engine,
       history: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hey Godwin!' }],
       onText: p => pieces.push(p),
       onStatus: s => statuses.push(s),
@@ -216,6 +209,7 @@ describe('the agent loop', () => {
 
     expect(result.text).toBe('Noted. \n\nEnjoy your afternoon, Godwin!');
     expect(pieces.join('')).toBe(result.text);
+    expect(pieces.length).toBeGreaterThan(3);
     expect(statuses).toEqual(['Noting that down…']);
     expect(result.tools.map(t => t.name)).toEqual(['day-log']);
 
@@ -223,53 +217,54 @@ describe('the agent loop', () => {
     const today = await dayLog.dayEntries();
     expect(today.some(e => e.text === 'Lunch with Kofi' && e.kind === 'people')).toBe(true);
 
-    // First call: real turns, the profile and rules in the instructions, core tools plus load-tools
-    const first = openaiBodies[0];
-    expect(first.input).toEqual([
+    // First call: the profile and rules in the instructions, real turns, core tools plus load-tools
+    const [instructions, ...turns] = requests[0].messages;
+    expect(turns).toEqual([
       { role: 'user', content: 'hi' },
       { role: 'assistant', content: 'Hey Godwin!' },
       { role: 'user', content: 'Just had lunch with Kofi' },
     ]);
-    expect(first.instructions).toContain('Godwin lives in Kumasi');
-    expect(first.instructions).toContain('Never use the word "delve"');
-    expect(first.instructions).toContain('Name: Godwin');
-    expect(first.instructions).toMatch(/NOW: \w+day \d{4}-\d{2}-\d{2}/);
-    expect(first.tools.map((t: any) => t.name)).toContain('load-tools');
-    expect(first.stream).toBe(true);
+    expect(instructions.role).toBe('system');
+    expect(instructions.content).toContain('Godwin lives in Kumasi');
+    expect(instructions.content).toContain('Never use the word "delve"');
+    expect(instructions.content).toContain('Name: Godwin');
+    expect(instructions.content).toMatch(/NOW: \w+day \d{4}-\d{2}-\d{2}/);
+    expect(requests[0].tools!.map(t => t.name)).toContain('load-tools');
 
-    // Second call: the reasoning and tool call went back, with the tool's result
-    const second = openaiBodies[1];
-    const types = second.input.map((i: any) => i.type ?? i.role);
-    expect(types.slice(-3)).toEqual(['reasoning', 'function_call', 'function_call_output']);
-    expect(second.input.at(-1)).toMatchObject({ call_id: 'call_1', output: expect.stringContaining('"saved":true') });
+    // Second call: the model's own data and tool call went back, with the tool's result
+    const [asked, answered] = requests[1].messages.slice(-2);
+    expect(asked).toMatchObject({ role: 'assistant', toolCalls: [{ id: 'call_1' }], providerData: { reasoning: 'xyz' } });
+    expect(answered).toMatchObject({ role: 'tool', toolCallId: 'call_1', content: expect.stringContaining('"saved":true') });
   });
 
   it('loads a tool group the model asks for', async () => {
-    let calls = 0;
-    let secondTools: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.includes('/memory/search')) return Response.json({ entries: [] });
-      if (url.startsWith('https://api.openai.com')) {
-        calls++;
-        if (calls === 1) {
-          return sse([{ type: 'response.output_item.done', item: { type: 'function_call', call_id: 'c1', name: 'load-tools', arguments: '{"groups":["home"]}' } }]);
-        }
-        secondTools = JSON.parse(String(init?.body)).tools.map((t: any) => t.name);
-        return sse([{ type: 'response.output_text.delta', delta: 'Okay.' }]);
-      }
-      return new Response('', { status: 404 });
-    }));
-    const result = await loop.runAgent({ mode: 'chat', input: 'hmm' });
+    memories();
+    const { engine, requests } = fakeEngine({ toolCalls: [{ id: 'c1', name: 'load-tools', arguments: { groups: ['home'] } }] }, { content: 'Okay.' });
+    const result = await loop.runAgent({ mode: 'chat', input: 'hmm', engine });
     expect(result.text).toBe('Okay.');
-    expect(secondTools).toContain('location');
+    expect(requests[1].tools!.map(t => t.name)).toContain('location');
+  });
+
+  it("searches the web with Kernova's own tool", async () => {
+    memories();
+    const { engine, requests, used } = fakeEngine({ toolCalls: [{ id: 'c1', name: 'web-search', arguments: { query: 'cedi rate' } }] }, { content: 'Here it is.' });
+    await loop.runAgent({ mode: 'chat', input: 'What is the cedi rate?', engine });
+    expect(used).toEqual([{ name: 'web-search', params: { query: 'cedi rate' } }]);
+    expect(requests[1].messages.at(-1)!.content).toContain('https://example.org/a');
+  });
+
+  it('answers with what it has when it runs out of steps', async () => {
+    memories();
+    const again = { toolCalls: [{ id: 'c', name: 'calculate', arguments: { expression: '1+1' } }] };
+    const { engine, requests } = fakeEngine(again, again, { content: 'Two.' });
+    expect((await loop.runAgent({ mode: 'chat', input: 'add', engine, maxSteps: 2 })).text).toBe('Two.');
+    expect(requests[2].tools).toBeUndefined();
   });
 
   it('says what went wrong when the model fails', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url.includes('/memory/search')) return Response.json({ entries: [] });
-      return Response.json({ error: { message: 'You exceeded your current quota' } }, { status: 429 });
-    }));
-    await expect(loop.runAgent({ mode: 'chat', input: 'hi' })).rejects.toThrow(/429: You exceeded your current quota/);
+    memories();
+    const { engine } = fakeEngine(new Error('You exceeded your current quota'));
+    await expect(loop.runAgent({ mode: 'chat', input: 'hi', engine })).rejects.toThrow('You exceeded your current quota');
   });
 });
 

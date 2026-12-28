@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { voiceCommand } from '../app/chat/voice';
+import { fakeEngine } from './fake-kernova';
 
 let dir: string;
 let cwd: string;
@@ -50,16 +51,13 @@ afterAll(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-/** The system prompt the model gets for one run (the fake model refuses, so the run stops there) */
+/** The system prompt the model gets for one run */
 async function systemPrompt(options: { voice?: boolean }): Promise<string> {
-  let instructions = '';
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-    if (String(url).includes('api.openai.com')) instructions ||= JSON.parse(String(init?.body)).instructions ?? '';
-    return new Response(JSON.stringify({ error: { message: 'stop here' } }), { status: 400 });
-  }));
-  await loop.runAgent({ mode: 'chat', input: 'What is on my calendar today?', ...options }).catch(() => null);
+  const { engine, requests } = fakeEngine({ content: 'Nothing today.' });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+  await loop.runAgent({ mode: 'chat', input: 'What is on my calendar today?', engine, ...options });
   vi.unstubAllGlobals();
-  return instructions;
+  return String(requests[0].messages[0].content);
 }
 
 describe('writing for the ear', () => {

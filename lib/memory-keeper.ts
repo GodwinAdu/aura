@@ -1,7 +1,7 @@
 /**
  * Aura learns about the user from what they write in chat. Lasting facts (people, work, goals,
- * preferences, routines, health, money) are pulled out of new messages with one model call (gpt-4o,
- * or free models through FreeLLMAPI; see lib/llm.ts) and saved to memory, where the Memory page
+ * preferences, routines, health, money) are pulled out of new messages with one model call
+ * (lib/llm.ts) and saved to memory, where the Memory page
  * shows them and the user can correct or forget each one.
  *
  * Runs in code from the `memory-keeper` trigger's gate every 10 minutes, and only calls the model
@@ -10,7 +10,8 @@
 
 import { storageGet, storageSet } from './storage';
 import { getSettings, localParts } from './settings';
-import { chatJson, hasChatModel } from './llm';
+import { chatJson } from './llm';
+import { hasModelKey } from './model';
 import { isRule, uniqueMemories } from './memory-rank';
 import { visibleMemories } from './memory-categories';
 
@@ -83,7 +84,7 @@ Rules:
 export async function extractFacts(
   lines: ChatLine[],
   known: KnownFact[],
-  options: { apiKey?: string; today: string; userName?: string; model?: string },
+  options: { today: string; userName?: string },
 ): Promise<LearnedFact[]> {
   // Only the user's messages, each with the Aura message it answered (if any) as context. Aura's
   // own messages (briefings, calendar lists) would otherwise be mistaken for facts about the user
@@ -101,12 +102,9 @@ export async function extractFacts(
     `NEW MESSAGES FROM THE USER:\n${userMessages.join('\n')}`,
   ].filter(Boolean).join('\n\n');
 
-  // OpenAI first, then FreeLLMAPI (see lib/llm.ts)
   const parsed = await chatJson<{ facts?: LearnedFact[] }>({
     system: INSTRUCTIONS,
     user: prompt,
-    openaiModel: options.model ?? 'gpt-4o',
-    ...(options.apiKey && { openaiKey: options.apiKey }),
     schemaName: 'facts',
     schema: {
       type: 'object',
@@ -137,8 +135,8 @@ export async function extractFacts(
  * When the model call fails, the messages are tried again next time.
  */
 export async function learnFromConversations(now = new Date()): Promise<number> {
-  // Any model will do: OpenAI, or free models through FreeLLMAPI
-  if (!hasChatModel()) return 0;
+  // Any model will do: OpenAI, or Kernova's free models
+  if (!hasModelKey()) return 0;
 
   const state = await storageGet<{ lastSeenAt?: string }>(STATE_KEY);
   const since = state?.lastSeenAt ?? new Date(now.getTime() - FIRST_LOOKBACK_DAYS * 86_400_000).toISOString();

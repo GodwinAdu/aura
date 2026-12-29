@@ -31,7 +31,7 @@ describe('saved memories', () => {
   it('are saved where they are searched', async () => {
     const { memory } = await config({ DATABASE_URL: 'postgres://localhost/none' });
     expect(memory).toMatchObject({ provider: 'postgres' });
-    // Version 2 of Kernova 2.8.0 saves in one table and searches another
+    // The memories already saved are in the first version's table
     expect((memory as { version?: number }).version).toBeUndefined();
   });
 });

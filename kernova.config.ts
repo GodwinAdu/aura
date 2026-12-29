@@ -20,8 +20,8 @@ export default defineConfig({
   // The names agents ask for
   models,
   memory: {
-    // Don't set `version: 2` here: Kernova 2.8.0 then saves memories in one table (kernova_memories) and
-    // searches another (agent_memories), so nothing new is ever found
+    // No `version: 2`: the memories already saved are in the first version's table (agent_memories),
+    // and Aura needs nothing the second one adds
     // Without a database, everything stays in files in kernova-data/: enough to try Aura
     ...(process.env.DATABASE_URL ? { provider: 'postgres' as const, url: process.env.DATABASE_URL } : { provider: 'sqlite' as const }),
 
